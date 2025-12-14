@@ -37,7 +37,9 @@ cargo run
 
 ### Аутентификация
 
-- `POST /api/auth/login` - Вход через MIX ID
+- `POST /api/auth/login` - Вход через MIX ID (автоматически создаёт пользователя если не существует)
+- `POST /api/auth/register` - Регистрация через MIX ID (аналогично login)
+- `POST /api/auth/refresh` - Обновление JWT токена через MIX ID токен
 - `POST /api/auth/verify` - Проверка токена
 
 ### Timesheets
