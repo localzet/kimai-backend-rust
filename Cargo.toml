@@ -1,0 +1,63 @@
+[package]
+name = "kimai-backend"
+version = "0.1.0"
+edition = "2021"
+authors = ["localzet"]
+description = "Backend server for Kimai Aggregator"
+license = "MIT"
+
+[dependencies]
+# Web framework
+axum = { version = "0.7", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+
+# Database
+sqlx = { version = "0.7", features = ["runtime-tokio-native-tls", "postgres", "chrono", "uuid"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# HTTP client
+reqwest = { version = "0.11", features = ["json"] }
+
+# Date/time
+chrono = { version = "0.4", features = ["serde"] }
+
+# UUID
+uuid = { version = "1.0", features = ["v4", "serde"] }
+
+# Async scheduler
+tokio-cron-scheduler = "0.9"
+
+# Redis
+redis = { version = "0.24", features = ["tokio-comp", "connection-manager"] }
+
+# MinIO client
+s3 = { version = "0.33", features = ["native-tls"] }
+
+# Environment variables
+dotenv = "0.15"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# JWT
+jsonwebtoken = "9.2"
+
+# Password hashing
+argon2 = "0.5"
+
+# ML module (local)
+kimai-ml = { path = "../kimai-ml-rust" }
+
+# Configuration
+config = "0.14"
+
