@@ -2,9 +2,10 @@
 name = "kimai-backend"
 version = "0.1.0"
 edition = "2021"
-authors = ["localzet"]
+authors = ["Localzet Group"]
 description = "Backend server for Kimai Aggregator"
-license = "MIT"
+license = "AGPL-3.0"
+repository = "https://github.com/localzet/kimai-backend"
 
 [dependencies]
 # Web framework
