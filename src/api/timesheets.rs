@@ -4,6 +4,7 @@ use axum::{
     response::Json,
     routing::{get, post},
     Router,
+    Extension,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -12,6 +13,22 @@ use chrono::{DateTime, Utc};
 
 use crate::auth::Claims;
 use crate::models::{Timesheet, CreateTimesheet};
+
+// Helper to extract Claims from request
+#[async_trait]
+impl<S> FromRequestParts<S> for Claims
+where
+    S: Send + Sync,
+{
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parts.extensions
+            .get::<Claims>()
+            .cloned()
+            .ok_or(StatusCode::UNAUTHORIZED)
+    }
+}
 use chrono::Utc;
 
 #[derive(Debug, Deserialize)]
@@ -37,7 +54,7 @@ pub fn routes(pool: PgPool) -> Router {
 
 async fn list_timesheets(
     State(pool): State<PgPool>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
     Query(query): Query<TimesheetQuery>,
 ) -> Result<Json<TimesheetListResponse>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)
@@ -94,7 +111,7 @@ async fn list_timesheets(
 
 async fn get_timesheet(
     State(pool): State<PgPool>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Timesheet>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)
@@ -115,7 +132,7 @@ async fn get_timesheet(
 
 async fn create_timesheet(
     State(pool): State<PgPool>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
     Json(data): Json<CreateTimesheet>,
 ) -> Result<Json<Timesheet>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)

@@ -4,6 +4,7 @@ use axum::{
     response::Json,
     routing::post,
     Router,
+    Extension,
 };
 use serde::Serialize;
 use sqlx::PgPool;
@@ -26,7 +27,7 @@ pub fn routes(pool: PgPool) -> Router {
 
 async fn trigger_sync(
     State(pool): State<PgPool>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
 ) -> Result<Json<SyncResponse>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -48,7 +49,7 @@ async fn trigger_sync(
 
 async fn get_sync_status(
     State(pool): State<PgPool>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)
         .map_err(|_| StatusCode::BAD_REQUEST)?;

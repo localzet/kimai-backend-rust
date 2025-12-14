@@ -48,21 +48,40 @@ impl MLService {
         settings: &Option<Value>,
         context: &Option<Value>,
     ) -> anyhow::Result<Value> {
-        // Convert timesheets to ML format
+        use chrono::DateTime;
+        
+        // Convert timesheets to ML format with proper date parsing
         let ml_timesheets: Vec<Value> = timesheets.iter()
-            .map(|ts| {
-                serde_json::json!({
-                    "id": ts["kimai_id"],
-                    "begin": ts["begin"],
-                    "end": ts["end"],
-                    "duration": ts["duration"],
-                    "project_id": ts["project_id"],
-                    "project_name": ts["project_name"],
-                    "activity_id": ts["activity_id"],
-                    "activity_name": ts["activity_name"],
-                    "description": ts["description"],
-                    "tags": ts["tags"],
-                })
+            .filter_map(|ts| {
+                let begin_str = ts["begin"].as_str()?;
+                let begin = DateTime::parse_from_rfc3339(begin_str).ok()?;
+                
+                // Extract date components
+                let day_of_week = begin.weekday().num_days_from_monday() as i32;
+                let hour_of_day = begin.hour() as i32;
+                let week_of_year = begin.iso_week().week() as i32;
+                let month = begin.month() as i32;
+                let year = begin.year() as i32;
+
+                Some(serde_json::json!({
+                    "id": ts["kimai_id"].as_i64().unwrap_or(0) as i32,
+                    "begin": begin_str,
+                    "end": ts["end"].as_str(),
+                    "duration": ts["duration"].as_i64().unwrap_or(0) as i32,
+                    "project_id": ts["project_id"].as_i64().map(|v| v as i32),
+                    "project_name": ts["project_name"].as_str().unwrap_or("").to_string(),
+                    "activity_id": ts["activity_id"].as_i64().map(|v| v as i32),
+                    "activity_name": ts["activity_name"].as_str().unwrap_or("").to_string(),
+                    "description": ts["description"].as_str().map(|s| s.to_string()),
+                    "tags": ts["tags"].as_array().map(|arr| {
+                        arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect::<Vec<String>>()
+                    }).unwrap_or_default(),
+                    "day_of_week": day_of_week,
+                    "hour_of_day": hour_of_day,
+                    "week_of_year": week_of_year,
+                    "month": month,
+                    "year": year,
+                }))
             })
             .collect();
 

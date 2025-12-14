@@ -4,6 +4,7 @@ use axum::{
     response::Json,
     routing::post,
     Router,
+    Extension,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -33,7 +34,7 @@ pub fn routes(pool: PgPool, redis: RedisClient, ml_service: MLService) -> Router
 
 async fn predict(
     State((pool, redis, ml_service)): State<(PgPool, RedisClient, MLService)>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
     Json(req): Json<MLRequest>,
 ) -> Result<Json<MLResponse>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)
@@ -73,11 +74,12 @@ async fn predict(
     // Convert rows to JSON values
     let timesheets: Vec<serde_json::Value> = timesheets_rows.iter()
         .map(|row| {
+            use sqlx::Row;
             serde_json::json!({
                 "id": row.get::<uuid::Uuid, _>("id"),
                 "kimai_id": row.get::<i32, _>("kimai_id"),
-                "begin": row.get::<chrono::DateTime<chrono::Utc>, _>("begin"),
-                "end": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("end"),
+                "begin": row.get::<chrono::DateTime<chrono::Utc>, _>("begin").to_rfc3339(),
+                "end": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("end").map(|d| d.to_rfc3339()),
                 "duration": row.get::<i32, _>("duration"),
                 "project_id": row.get::<Option<i32>, _>("project_id"),
                 "project_name": row.get::<Option<String>, _>("project_name"),
@@ -99,6 +101,7 @@ async fn predict(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let settings = settings_row.map(|row| {
+        use sqlx::Row;
         serde_json::json!({
             "kimai_api_url": row.get::<String, _>("kimai_api_url"),
             "rate_per_minute": row.get::<f64, _>("rate_per_minute"),

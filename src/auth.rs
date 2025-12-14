@@ -1,6 +1,6 @@
 use axum::{
     extract::Request,
-    http::StatusCode,
+    http::{StatusCode, HeaderMap},
     middleware::Next,
     response::Response,
 };
@@ -50,6 +50,12 @@ pub async fn auth_middleware(
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
+    // Skip auth for public routes
+    let path = req.uri().path();
+    if path.starts_with("/api/auth/") || path == "/health" || path == "/" {
+        return Ok(next.run(req).await);
+    }
+
     let auth_header = req.headers()
         .get("Authorization")
         .and_then(|h| h.to_str().ok())

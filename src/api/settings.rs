@@ -4,6 +4,7 @@ use axum::{
     response::Json,
     routing::{get, put},
     Router,
+    Extension,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -11,6 +12,9 @@ use uuid::Uuid;
 
 use crate::auth::Claims;
 use crate::models::{UserSettings, UserPreferences};
+use uuid::Uuid;
+use chrono::Utc;
+use axum::extract::Extension;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateSettingsRequest {
@@ -31,7 +35,7 @@ pub fn routes(pool: PgPool) -> Router {
 
 async fn get_settings(
     State(pool): State<PgPool>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
 ) -> Result<Json<UserSettings>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -50,7 +54,7 @@ async fn get_settings(
 
 async fn update_settings(
     State(pool): State<PgPool>,
-    claims: Claims,
+    Extension(claims): Extension<Claims>,
     Json(req): Json<UpdateSettingsRequest>,
 ) -> Result<Json<UserSettings>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.user_id)
@@ -92,7 +96,7 @@ async fn update_settings(
         }
         existing.updated_at = now;
 
-        sqlx::query(
+        sqlx::query_as::<_, UserSettings>(
             r#"
             UPDATE user_settings SET
                 kimai_api_url = $2,
@@ -116,7 +120,7 @@ async fn update_settings(
         .bind(&existing.calendar_sync)
         .bind(&existing.user_preferences)
         .bind(now)
-        .execute(&pool)
+        .fetch_one(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 

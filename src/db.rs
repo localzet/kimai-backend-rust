@@ -1,5 +1,4 @@
 use sqlx::{PgPool, Postgres, Transaction};
-use std::time::Duration;
 
 pub async fn init(database_url: &str) -> anyhow::Result<PgPool> {
     // Try to parse DATABASE_URL first

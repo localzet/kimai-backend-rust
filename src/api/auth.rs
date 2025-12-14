@@ -74,22 +74,38 @@ async fn login(
     } else {
         // Create new user
         let user_id = Uuid::new_v4();
+        let now = Utc::now();
         sqlx::query(
-            "INSERT INTO users (id, mix_id, email) VALUES ($1, $2, $3)"
+            "INSERT INTO users (id, mix_id, email, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)"
         )
         .bind(user_id)
         .bind(&mix_id)
         .bind(&email)
+        .bind(now)
+        .bind(now)
         .execute(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        // Create initial sync state
+        let sync_state_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO sync_states (id, user_id, sync_status, created_at, updated_at) VALUES ($1, $2, 'idle', $3, $4)"
+        )
+        .bind(sync_state_id)
+        .bind(user_id)
+        .bind(now)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .ok(); // Don't fail if sync state creation fails
 
         User {
             id: user_id,
             mix_id,
             email,
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: now,
+            updated_at: now,
         }
     };
 
@@ -106,4 +122,3 @@ async fn login(
 async fn verify() -> Result<Json<serde_json::Value>, StatusCode> {
     Ok(Json(serde_json::json!({ "valid": true })))
 }
-

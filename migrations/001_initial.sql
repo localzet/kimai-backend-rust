@@ -87,4 +87,3 @@ CREATE TABLE IF NOT EXISTS ml_history (
 CREATE INDEX IF NOT EXISTS idx_ml_history_user_id ON ml_history(user_id);
 CREATE INDEX IF NOT EXISTS idx_ml_history_type ON ml_history(prediction_type);
 CREATE INDEX IF NOT EXISTS idx_ml_history_created ON ml_history(created_at);
-

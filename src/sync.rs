@@ -85,9 +85,10 @@ async fn sync_all_users(pool: &PgPool) -> anyhow::Result<()> {
 }
 
 async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Result<()> {
-    let user_id: uuid::Uuid = user.get(0);
-    let api_url: String = user.get(2);
-    let api_key: String = user.get(3);
+    use sqlx::Row;
+    let user_id: uuid::Uuid = user.get::<uuid::Uuid, _>(0);
+    let api_url: String = user.get::<String, _>(2);
+    let api_key: String = user.get::<String, _>(3);
 
     // Fetch timesheets from Kimai (last 3 months)
     let end_date = Utc::now();
@@ -149,13 +150,33 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
         }
     }
 
-    // Update sync state
-    sqlx::query(
-        "UPDATE sync_states SET last_kimai_sync = NOW(), sync_status = 'idle', updated_at = NOW() WHERE user_id = $1"
+    // Update or create sync state
+    let sync_state_exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM sync_states WHERE user_id = $1)"
     )
     .bind(user_id)
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
+
+    if sync_state_exists {
+        sqlx::query(
+            "UPDATE sync_states SET last_kimai_sync = NOW(), sync_status = 'idle', updated_at = NOW() WHERE user_id = $1"
+        )
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    } else {
+        let sync_state_id = uuid::Uuid::new_v4();
+        let now = chrono::Utc::now();
+        sqlx::query(
+            "INSERT INTO sync_states (id, user_id, last_kimai_sync, sync_status, created_at, updated_at) VALUES ($1, $2, $3, 'idle', $3, $3)"
+        )
+        .bind(sync_state_id)
+        .bind(user_id)
+        .bind(now)
+        .execute(pool)
+        .await?;
+    }
 
     Ok(())
 }

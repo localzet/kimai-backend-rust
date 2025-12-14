@@ -59,20 +59,19 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Sync service started");
 
     // Build application
-    let app = Router::new()
-        .merge(api::routes(
-            pool.clone(),
-            redis_client.clone(),
-            ml_service.clone(),
-            config.clone(),
-        ))
-        .layer(
-            CorsLayer::new()
-                .allow_origin(Any)
-                .allow_methods(Any)
-                .allow_headers(Any),
-        )
-        .layer(TraceLayer::new_for_http());
+    let app = api::routes(
+        pool.clone(),
+        redis_client.clone(),
+        ml_service.clone(),
+        config.clone(),
+    )
+    .layer(
+        CorsLayer::new()
+            .allow_origin(Any)
+            .allow_methods(Any)
+            .allow_headers(Any),
+    )
+    .layer(TraceLayer::new_for_http());
 
     // Start server
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
