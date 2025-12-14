@@ -62,7 +62,7 @@ async fn predict(
     }
 
     // Get user data from database
-    let timesheets = sqlx::query(
+    let timesheets_rows = sqlx::query(
         "SELECT * FROM timesheets WHERE user_id = $1 ORDER BY begin DESC LIMIT 10000"
     )
     .bind(user_id)
@@ -70,14 +70,42 @@ async fn predict(
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
+    // Convert rows to JSON values
+    let timesheets: Vec<serde_json::Value> = timesheets_rows.iter()
+        .map(|row| {
+            serde_json::json!({
+                "id": row.get::<uuid::Uuid, _>("id"),
+                "kimai_id": row.get::<i32, _>("kimai_id"),
+                "begin": row.get::<chrono::DateTime<chrono::Utc>, _>("begin"),
+                "end": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("end"),
+                "duration": row.get::<i32, _>("duration"),
+                "project_id": row.get::<Option<i32>, _>("project_id"),
+                "project_name": row.get::<Option<String>, _>("project_name"),
+                "activity_id": row.get::<Option<i32>, _>("activity_id"),
+                "activity_name": row.get::<Option<String>, _>("activity_name"),
+                "description": row.get::<Option<String>, _>("description"),
+                "tags": row.get::<Vec<String>, _>("tags"),
+            })
+        })
+        .collect();
+
     // Get user settings
-    let settings = sqlx::query(
+    let settings_row = sqlx::query(
         "SELECT * FROM user_settings WHERE user_id = $1"
     )
     .bind(user_id)
     .fetch_optional(&pool)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let settings = settings_row.map(|row| {
+        serde_json::json!({
+            "kimai_api_url": row.get::<String, _>("kimai_api_url"),
+            "rate_per_minute": row.get::<f64, _>("rate_per_minute"),
+            "project_settings": row.get::<serde_json::Value, _>("project_settings"),
+            "user_preferences": row.get::<Option<serde_json::Value>, _>("user_preferences"),
+        })
+    });
 
     // Call ML service
     let result = ml_service.predict(&req.prediction_type, &timesheets, &settings, &req.context)
