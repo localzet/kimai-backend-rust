@@ -61,3 +61,6 @@ kimai-ml = { path = "../kimai-ml-rust" }
 # Configuration
 config = "0.14"
 
+# Note: Google Calendar and Notion APIs are accessed via direct HTTP requests
+# using reqwest, so no additional dependencies are needed
+

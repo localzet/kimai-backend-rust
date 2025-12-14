@@ -28,6 +28,8 @@ pub struct AuthResponse {
 pub fn routes(pool: PgPool, config: Config) -> Router {
     Router::new()
         .route("/api/auth/login", post(login))
+        .route("/api/auth/register", post(register))
+        .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/verify", post(verify))
         .with_state((pool, config))
 }
@@ -110,6 +112,61 @@ async fn login(
     };
 
     // Create JWT token
+    let token = create_token(&user.id.to_string(), &user.mix_id, &config.jwt_secret)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(AuthResponse {
+        token,
+        user_id: user.id.to_string(),
+    }))
+}
+
+async fn register(
+    State((pool, config)): State<(PgPool, Config)>,
+    Json(req): Json<AuthRequest>,
+) -> Result<Json<AuthResponse>, StatusCode> {
+    // Same as login - find or create user
+    login(State((pool, config)), Json(req)).await
+}
+
+async fn refresh(
+    State((pool, config)): State<(PgPool, Config)>,
+    Json(req): Json<AuthRequest>,
+) -> Result<Json<AuthResponse>, StatusCode> {
+    // Verify token and issue new one
+    let client = reqwest::Client::new();
+    let response = client
+        .get(&format!("{}/api/v1/user/me", config.mix_id_api_url))
+        .header("Authorization", format!("Bearer {}", req.mix_id_token))
+        .send()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    if !response.status().is_success() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let mix_user: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let mix_id = mix_user["id"]
+        .as_str()
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .to_string();
+
+    // Find user
+    let user = sqlx::query_as::<_, User>(
+        "SELECT * FROM users WHERE mix_id = $1"
+    )
+    .bind(&mix_id)
+    .fetch_optional(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+
+    // Create new JWT token
     let token = create_token(&user.id.to_string(), &user.mix_id, &config.jwt_secret)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 

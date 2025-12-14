@@ -150,6 +150,56 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
         }
     }
 
+    // Sync calendar if enabled
+    let calendar_sync = user.get::<Option<serde_json::Value>, _>(4);
+    if let Some(cal_sync) = calendar_sync {
+        if let Some(enabled) = cal_sync.get("enabled").and_then(|v| v.as_bool()) {
+            if enabled {
+                if let Some(sync_type) = cal_sync.get("syncType").and_then(|v| v.as_str()) {
+                    // Get all timesheets for calendar sync
+                    let all_timesheets = sqlx::query(
+                        r#"
+                        SELECT 
+                            kimai_id, begin, "end", duration,
+                            project_name, activity_name, description, tags
+                        FROM timesheets
+                        WHERE user_id = $1
+                        ORDER BY begin DESC
+                        LIMIT 10000
+                        "#
+                    )
+                    .bind(user_id)
+                    .fetch_all(pool)
+                    .await?;
+
+                    // Convert to JSON values
+                    let timesheets_json: Vec<serde_json::Value> = all_timesheets.iter()
+                        .map(|row| {
+                            use sqlx::Row;
+                            serde_json::json!({
+                                "kimai_id": row.get::<i32, _>("kimai_id"),
+                                "begin": row.get::<chrono::DateTime<chrono::Utc>, _>("begin").to_rfc3339(),
+                                "end": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("end").map(|d| d.to_rfc3339()),
+                                "duration": row.get::<i32, _>("duration"),
+                                "project_name": row.get::<Option<String>, _>("project_name"),
+                                "activity_name": row.get::<Option<String>, _>("activity_name"),
+                                "description": row.get::<Option<String>, _>("description"),
+                                "tags": row.get::<Vec<String>, _>("tags"),
+                            })
+                        })
+                        .collect();
+
+                    let calendar_service = CalendarService::new();
+                    if let Err(e) = calendar_service.sync_calendar(sync_type, &cal_sync, &timesheets_json).await {
+                        tracing::warn!("Calendar sync error for user {}: {}", user_id, e);
+                    } else {
+                        tracing::info!("Calendar sync completed for user {}", user_id);
+                    }
+                }
+            }
+        }
+    }
+
     // Update or create sync state
     let sync_state_exists = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM sync_states WHERE user_id = $1)"
