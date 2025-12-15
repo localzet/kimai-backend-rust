@@ -40,6 +40,9 @@ async fn main() -> anyhow::Result<()> {
     let kimai_service = services::KimaiService::new();
     let calendar_service = services::CalendarService::new();
 
+    // Create broadcast channel for WebSocket updates
+    let (broadcast_tx, _) = tokio::sync::broadcast::channel::<api::BroadcastMessage>(100);
+
     // Start background sync scheduler
     let sync_service = sync::SyncService::new(
         pool.clone(),
@@ -48,6 +51,7 @@ async fn main() -> anyhow::Result<()> {
         kimai_service.clone(),
         calendar_service.clone(),
         config.clone(),
+        broadcast_tx.clone(),
     );
     tokio::spawn(async move {
         if let Err(e) = sync_service.start().await {
@@ -62,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
         redis_client.clone(),
         ml_service.clone(),
         config.clone(),
+        broadcast_tx,
     )
     .layer(
         CorsLayer::new()

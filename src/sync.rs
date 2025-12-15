@@ -1,9 +1,11 @@
-use chrono::Utc;
+use chrono::{Duration, Utc};
 use redis::Client as RedisClient;
 use sqlx::PgPool;
 use sqlx::Row;
 use tokio_cron_scheduler::{Job, JobScheduler};
+use uuid::Uuid;
 
+use crate::api::BroadcastSender;
 use crate::config::Config;
 use crate::services::{CalendarService, KimaiService, MLService};
 
@@ -15,6 +17,7 @@ pub struct SyncService {
     kimai_service: KimaiService,
     calendar_service: CalendarService,
     config: Config,
+    broadcast_tx: BroadcastSender,
 }
 
 impl SyncService {
@@ -25,6 +28,7 @@ impl SyncService {
         kimai_service: KimaiService,
         calendar_service: CalendarService,
         config: Config,
+        broadcast_tx: BroadcastSender,
     ) -> Self {
         Self {
             pool,
@@ -33,21 +37,24 @@ impl SyncService {
             kimai_service,
             calendar_service,
             config,
+            broadcast_tx,
         }
     }
 
     pub async fn start(self) -> anyhow::Result<()> {
         let pool = self.pool.clone();
+        let broadcast_tx = self.broadcast_tx.clone();
         let scheduler = JobScheduler::new().await?;
 
-        // Schedule sync job every hour
+        // Schedule sync job every 15 minutes
         scheduler
-            .add(Job::new_async("0 0 * * * *", move |_uuid, _l| {
+            .add(Job::new_async("*/15 * * * *", move |_uuid, _l| {
                 let pool = pool.clone();
+                let broadcast_tx = broadcast_tx.clone();
                 Box::pin(async move {
                     tracing::info!("Running scheduled sync");
                     // Sync all users
-                    if let Err(e) = sync_all_users(&pool).await {
+                    if let Err(e) = sync_all_users(&pool, &broadcast_tx).await {
                         tracing::error!("Sync error: {}", e);
                     }
                 })
@@ -59,7 +66,7 @@ impl SyncService {
     }
 }
 
-async fn sync_all_users(pool: &PgPool) -> anyhow::Result<()> {
+async fn sync_all_users(pool: &PgPool, broadcast_tx: &BroadcastSender) -> anyhow::Result<()> {
     // Get all users with active settings
     let users = sqlx::query(
         r#"
@@ -73,7 +80,7 @@ async fn sync_all_users(pool: &PgPool) -> anyhow::Result<()> {
     .await?;
 
     for user in users {
-        if let Err(e) = sync_user(pool, &user).await {
+        if let Err(e) = sync_user(pool, &user, broadcast_tx, false).await {
             tracing::error!("Error syncing user {}: {}", user.get::<uuid::Uuid, _>(0), e);
         }
     }
@@ -81,15 +88,39 @@ async fn sync_all_users(pool: &PgPool) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Result<()> {
+async fn sync_user(
+    pool: &PgPool,
+    user: &sqlx::postgres::PgRow,
+    broadcast_tx: &BroadcastSender,
+    is_manual: bool,
+) -> anyhow::Result<()> {
     use sqlx::Row;
-    let user_id: uuid::Uuid = user.get::<uuid::Uuid, _>(0);
+    let user_id: Uuid = user.get::<Uuid, _>(0);
     let api_url: String = user.get::<String, _>(2);
     let api_key: String = user.get::<String, _>(3);
 
-    // Fetch timesheets from Kimai (last 3 months)
+    // Check if this is the first sync (no timesheets in DB)
+    let has_existing_data = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM timesheets WHERE user_id = $1 LIMIT 1)",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+
+    // Determine date range based on whether it's first sync
     let end_date = Utc::now();
-    let start_date = end_date - chrono::Duration::days(90);
+    let start_date = if has_existing_data {
+        // Subsequent syncs: 1 month back, 1 week forward
+        end_date - Duration::days(30)
+    } else {
+        // First sync: 3 years back, 1 month forward
+        end_date - Duration::days(1095) // 3 years
+    };
+    let fetch_end_date = if has_existing_data {
+        end_date + Duration::days(7) // 1 week forward
+    } else {
+        end_date + Duration::days(30) // 1 month forward
+    };
 
     let kimai_service = KimaiService::new();
     let timesheets = kimai_service
@@ -97,12 +128,15 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
             &api_url,
             &api_key,
             &start_date.to_rfc3339(),
-            &end_date.to_rfc3339(),
+            &fetch_end_date.to_rfc3339(),
         )
         .await?;
 
-    // Save to database
-    for ts in timesheets {
+    let mut updated_count = 0;
+    let mut inserted_count = 0;
+
+    // Save to database (insert or update)
+    for ts in &timesheets {
         let kimai_id = ts["id"].as_i64().unwrap_or(0) as i32;
         let begin = ts["begin"].as_str().unwrap_or("");
         let end = ts["end"].as_str();
@@ -116,7 +150,67 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
         .fetch_one(pool)
         .await?;
 
-        if !exists {
+        let project_id = ts["project"]
+            .as_object()
+            .and_then(|p| p.get("id").and_then(|v| v.as_i64()))
+            .map(|v| v as i32);
+        let project_name = ts["project"]
+            .as_object()
+            .and_then(|p| p.get("name").and_then(|v| v.as_str()))
+            .map(|s| s.to_string());
+        let activity_id = ts["activity"]
+            .as_object()
+            .and_then(|a| a.get("id").and_then(|v| v.as_i64()))
+            .map(|v| v as i32);
+        let activity_name = ts["activity"]
+            .as_object()
+            .and_then(|a| a.get("name").and_then(|v| v.as_str()))
+            .map(|s| s.to_string());
+        let description = ts["description"].as_str().map(|s| s.to_string());
+        let tags: Vec<String> = ts["tags"]
+            .as_array()
+            .map(|tags| {
+                tags.iter()
+                    .filter_map(|t| t.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let duration = ts["duration"].as_i64().unwrap_or(0) as i32;
+
+        if exists {
+            // Update existing
+            sqlx::query(
+                r#"
+                UPDATE timesheets SET
+                    begin = $3::timestamp,
+                    "end" = $4::timestamp,
+                    duration = $5,
+                    project_id = $6,
+                    project_name = $7,
+                    activity_id = $8,
+                    activity_name = $9,
+                    description = $10,
+                    tags = $11,
+                    updated_at = NOW()
+                WHERE user_id = $1 AND kimai_id = $2
+                "#,
+            )
+            .bind(user_id)
+            .bind(kimai_id)
+            .bind(begin)
+            .bind(end)
+            .bind(duration)
+            .bind(&project_id)
+            .bind(&project_name)
+            .bind(&activity_id)
+            .bind(&activity_name)
+            .bind(&description)
+            .bind(&tags)
+            .execute(pool)
+            .await?;
+            updated_count += 1;
+        } else {
+            // Insert new
             sqlx::query(
                 r#"
                 INSERT INTO timesheets (
@@ -133,46 +227,25 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
             .bind(kimai_id)
             .bind(begin)
             .bind(end)
-            .bind(ts["duration"].as_i64().unwrap_or(0) as i32)
-            .bind(
-                ts["project"]
-                    .as_object()
-                    .and_then(|p| p.get("id").and_then(|v| v.as_i64()))
-                    .map(|v| v as i32),
-            )
-            .bind(
-                ts["project"]
-                    .as_object()
-                    .and_then(|p| p.get("name").and_then(|v| v.as_str()))
-                    .map(|s| s.to_string()),
-            )
-            .bind(
-                ts["activity"]
-                    .as_object()
-                    .and_then(|a| a.get("id").and_then(|v| v.as_i64()))
-                    .map(|v| v as i32),
-            )
-            .bind(
-                ts["activity"]
-                    .as_object()
-                    .and_then(|a| a.get("name").and_then(|v| v.as_str()))
-                    .map(|s| s.to_string()),
-            )
-            .bind(ts["description"].as_str().map(|s| s.to_string()))
-            .bind(
-                ts["tags"]
-                    .as_array()
-                    .map(|tags| {
-                        tags.iter()
-                            .filter_map(|t| t.as_str().map(|s| s.to_string()))
-                            .collect::<Vec<String>>()
-                    })
-                    .unwrap_or_default(),
-            )
+            .bind(duration)
+            .bind(&project_id)
+            .bind(&project_name)
+            .bind(&activity_id)
+            .bind(&activity_name)
+            .bind(&description)
+            .bind(&tags)
             .execute(pool)
             .await?;
+            inserted_count += 1;
         }
     }
+
+    tracing::info!(
+        "Sync completed for user {}: {} inserted, {} updated",
+        user_id,
+        inserted_count,
+        updated_count
+    );
 
     // Sync calendar if enabled
     let calendar_sync = user.get::<Option<serde_json::Value>, _>(4);
@@ -243,8 +316,8 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
         .execute(pool)
         .await?;
     } else {
-        let sync_state_id = uuid::Uuid::new_v4();
-        let now = chrono::Utc::now();
+        let sync_state_id = Uuid::new_v4();
+        let now = Utc::now();
         sqlx::query(
             "INSERT INTO sync_states (id, user_id, last_kimai_sync, sync_status, created_at, updated_at) VALUES ($1, $2, $3, 'idle', $3, $3)"
         )
@@ -254,6 +327,54 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
         .execute(pool)
         .await?;
     }
+
+    // Send WebSocket update with new/updated timesheets
+    // Get timesheets for the current period (1 month back, 1 week forward for display)
+    let display_start = Utc::now() - Duration::days(30);
+    let display_end = Utc::now() + Duration::days(7);
+    
+    let display_timesheets = sqlx::query(
+        r#"
+        SELECT 
+            kimai_id, begin, "end", duration,
+            project_id, project_name, activity_id, activity_name,
+            description, tags
+        FROM timesheets
+        WHERE user_id = $1 AND begin >= $2 AND begin <= $3
+        ORDER BY begin DESC
+        "#,
+    )
+    .bind(user_id)
+    .bind(display_start)
+    .bind(display_end)
+    .fetch_all(pool)
+    .await?;
+
+    let timesheets_json: Vec<serde_json::Value> = display_timesheets
+        .iter()
+        .map(|row| {
+            use sqlx::Row;
+            serde_json::json!({
+                "id": row.get::<i32, _>("kimai_id"),
+                "begin": row.get::<chrono::DateTime<chrono::Utc>, _>("begin").to_rfc3339(),
+                "end": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("end").map(|d| d.to_rfc3339()),
+                "duration": row.get::<i32, _>("duration"),
+                "project": {
+                    "id": row.get::<Option<i32>, _>("project_id"),
+                    "name": row.get::<Option<String>, _>("project_name")
+                },
+                "activity": {
+                    "id": row.get::<Option<i32>, _>("activity_id"),
+                    "name": row.get::<Option<String>, _>("activity_name")
+                },
+                "description": row.get::<Option<String>, _>("description"),
+                "tags": row.get::<Vec<String>, _>("tags"),
+            })
+        })
+        .collect();
+
+    // Send update via WebSocket
+    crate::api::send_timesheet_update(broadcast_tx, user_id, timesheets_json);
 
     Ok(())
 }

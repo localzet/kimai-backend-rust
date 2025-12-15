@@ -3,6 +3,7 @@ mod ml;
 mod settings;
 mod sync;
 mod timesheets;
+mod websocket;
 
 use crate::auth::auth_middleware;
 use crate::config::Config;
@@ -10,6 +11,8 @@ use crate::services::MLService;
 use axum::{middleware, response::Json, routing::get, Router};
 use redis::Client as RedisClient;
 use sqlx::PgPool;
+
+pub use websocket::{BroadcastSender, send_timesheet_update};
 
 async fn root() -> Json<serde_json::Value> {
     Json(serde_json::json!({
@@ -22,7 +25,13 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok" }))
 }
 
-pub fn routes(pool: PgPool, redis: RedisClient, ml_service: MLService, config: Config) -> Router {
+pub fn routes(
+    pool: PgPool,
+    redis: RedisClient,
+    ml_service: MLService,
+    config: Config,
+    broadcast_tx: BroadcastSender,
+) -> Router {
     Router::new()
         .merge(auth::routes(pool.clone(), config.clone()))
         .nest(
@@ -30,8 +39,9 @@ pub fn routes(pool: PgPool, redis: RedisClient, ml_service: MLService, config: C
             Router::new()
                 .merge(timesheets::routes(pool.clone()))
                 .merge(settings::routes(pool.clone()))
-                .merge(sync::routes(pool.clone()))
+                .merge(sync::routes(pool.clone(), broadcast_tx.clone()))
                 .merge(ml::routes(pool.clone(), redis, ml_service))
+                .merge(websocket::routes(pool.clone(), broadcast_tx.clone()))
                 .layer(middleware::from_fn(auth_middleware)),
         )
         .route("/", get(root))

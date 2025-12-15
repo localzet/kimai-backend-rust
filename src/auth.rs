@@ -41,7 +41,10 @@ pub fn verify_token(token: &str, secret: &str) -> anyhow::Result<Claims> {
 pub async fn auth_middleware(mut req: Request, next: Next) -> Result<Response, StatusCode> {
     // Skip auth for public routes
     let path = req.uri().path();
-    if path.starts_with("/api/auth/") || path == "/health" || path == "/" {
+    if path.starts_with("/api/auth/") 
+        || path.starts_with("/api/ws") 
+        || path == "/health" 
+        || path == "/" {
         return Ok(next.run(req).await);
     }
 
