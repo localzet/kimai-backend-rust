@@ -81,3 +81,30 @@ cargo run
 - `JWT_SECRET` - Секретный ключ для JWT
 - `MINIO_*` - Настройки MinIO (опционально)
 
+## Docker
+
+### Сборка образа
+
+```bash
+docker build -t kimai-backend:latest .
+```
+
+### Запуск через Docker
+
+```bash
+docker run -d \
+  -p 3000:3000 \
+  -e DATABASE_URL=postgresql://user:pass@host:5432/kimai_backend \
+  -e REDIS_URL=redis://host:6379 \
+  -e JWT_SECRET=your-secret-key \
+  -e MIX_ID_API_URL=https://api.mix.id \
+  -e MIX_ID_API_KEY=your-api-key \
+  --name kimai-backend \
+  kimai-backend:latest
+```
+
+## Лицензия
+
+Copyright (C) 2025 Localzet Group
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.

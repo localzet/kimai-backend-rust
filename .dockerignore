@@ -1,0 +1,14 @@
+target/
+**/*.rs.bk
+*.log
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
