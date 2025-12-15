@@ -1,5 +1,5 @@
-# Build stage
-FROM rust:1.82-slim AS builder
+# Build stage - nightly Rust to support edition2024 lockfile/deps
+FROM rustlang/rust:nightly-slim AS builder
 
 WORKDIR /app
 
