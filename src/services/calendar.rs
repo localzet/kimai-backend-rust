@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use chrono::{DateTime, Duration, Utc, Datelike, Timelike};
+use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -86,7 +86,7 @@ impl CalendarService {
                     .context("Invalid end date")?
                     .with_timezone(&Utc)
             } else {
-                begin + Duration::minutes(ts["duration"].as_i64().unwrap_or(0) as i64)
+                begin + Duration::minutes(ts["duration"].as_i64().unwrap_or(0))
             };
 
             // Create event title
@@ -248,7 +248,7 @@ impl CalendarService {
                 let search_data: Value = search_response.json().await?;
                 if let Some(results) = search_data["results"].as_array() {
                     for result in results {
-                        if let Some(properties) = result["properties"].as_object() {
+                        if let Some(_properties) = result["properties"].as_object() {
                             // Check if this page has the matching Kimai ID
                             // This is a simplified check - in production, you'd query the database properly
                             page_id = result["id"].as_str().map(|s| s.to_string());

@@ -13,6 +13,7 @@ pub struct User {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(dead_code)]
 pub struct CreateUser {
     pub mix_id: String,
     pub email: Option<String>,

@@ -2,7 +2,7 @@ use axum::{
     extract::{Extension, State},
     http::StatusCode,
     response::Json,
-    routing::{get, put},
+    routing::get,
     Router,
 };
 use serde::{Deserialize, Serialize};

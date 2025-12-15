@@ -131,7 +131,7 @@ async fn predict(
     .bind(history_id)
     .bind(user_id)
     .bind(&req.prediction_type)
-    .bind(&serde_json::to_value(&req.context).unwrap_or(serde_json::json!({})))
+    .bind(serde_json::to_value(&req.context).unwrap_or(serde_json::json!({})))
     .bind(&result)
     .execute(&pool)
     .await

@@ -1,6 +1,6 @@
 use reqwest::Client;
 use serde_json::Value;
-use chrono::{DateTime, Datelike, Timelike};
+use chrono::{Datelike, Timelike};
 
 #[derive(Clone)]
 pub struct MLService {

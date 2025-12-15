@@ -49,4 +49,7 @@ impl KimaiService {
         let projects: Vec<Value> = response.json().await?;
         Ok(projects)
     }
+
+    #[allow(dead_code)]
+    async fn unused_placeholder(&self) {}
 }

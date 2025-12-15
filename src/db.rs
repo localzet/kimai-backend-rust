@@ -14,5 +14,7 @@ pub async fn init(database_url: &str) -> anyhow::Result<PgPool> {
     Ok(pool)
 }
 
+#[allow(dead_code)]
 pub type DbPool = PgPool;
+#[allow(dead_code)]
 pub type DbTransaction<'a> = Transaction<'a, Postgres>;

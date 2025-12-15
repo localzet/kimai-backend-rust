@@ -10,7 +10,6 @@ mod utils;
 use std::net::SocketAddr;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
-use tracing_subscriber;
 
 use crate::config::Config;
 
