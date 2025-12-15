@@ -1,6 +1,6 @@
 use axum::{
     extract::Request,
-    http::{StatusCode, HeaderMap},
+    http::{HeaderMap, StatusCode},
     middleware::Next,
     response::Response,
 };
@@ -16,10 +16,7 @@ pub struct Claims {
 }
 
 pub fn create_token(user_id: &str, mix_id: &str, secret: &str) -> anyhow::Result<String> {
-    let exp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)?
-        .as_secs() as usize
-        + 86400 * 7; // 7 days
+    let exp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as usize + 86400 * 7; // 7 days
 
     let claims = Claims {
         user_id: user_id.to_string(),
@@ -46,17 +43,15 @@ pub fn verify_token(token: &str, secret: &str) -> anyhow::Result<Claims> {
     Ok(token_data.claims)
 }
 
-pub async fn auth_middleware(
-    mut req: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
+pub async fn auth_middleware(mut req: Request, next: Next) -> Result<Response, StatusCode> {
     // Skip auth for public routes
     let path = req.uri().path();
     if path.starts_with("/api/auth/") || path == "/health" || path == "/" {
         return Ok(next.run(req).await);
     }
 
-    let auth_header = req.headers()
+    let auth_header = req
+        .headers()
         .get("Authorization")
         .and_then(|h| h.to_str().ok())
         .ok_or(StatusCode::UNAUTHORIZED)?;
@@ -69,11 +64,9 @@ pub async fn auth_middleware(
     let secret = std::env::var("JWT_SECRET")
         .unwrap_or_else(|_| "your-secret-key-change-in-production".to_string());
 
-    let claims = verify_token(token, &secret)
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let claims = verify_token(token, &secret).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     req.extensions_mut().insert(claims);
 
     Ok(next.run(req).await)
 }
-

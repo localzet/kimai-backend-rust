@@ -36,4 +36,3 @@ pub struct CreateTimesheet {
     pub tags: Vec<String>,
     pub meta_fields: Option<serde_json::Value>,
 }
-

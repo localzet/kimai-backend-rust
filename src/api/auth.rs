@@ -1,14 +1,8 @@
-use axum::{
-    extract::State,
-    http::StatusCode,
-    response::Json,
-    routing::post,
-    Router,
-};
+use axum::{extract::State, http::StatusCode, response::Json, routing::post, Router};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
-use chrono::Utc;
 
 use crate::auth::create_token;
 use crate::config::Config;
@@ -63,13 +57,11 @@ async fn login(
     let email = mix_user["email"].as_str().map(|s| s.to_string());
 
     // Find or create user
-    let user = sqlx::query_as::<_, User>(
-        "SELECT * FROM users WHERE mix_id = $1"
-    )
-    .bind(&mix_id)
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE mix_id = $1")
+        .bind(&mix_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let user = if let Some(user) = user {
         user
@@ -157,14 +149,12 @@ async fn refresh(
         .to_string();
 
     // Find user
-    let user = sqlx::query_as::<_, User>(
-        "SELECT * FROM users WHERE mix_id = $1"
-    )
-    .bind(&mix_id)
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .ok_or(StatusCode::NOT_FOUND)?;
+    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE mix_id = $1")
+        .bind(&mix_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
 
     // Create new JWT token
     let token = create_token(&user.id.to_string(), &user.mix_id, &config.jwt_secret)

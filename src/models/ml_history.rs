@@ -13,4 +13,3 @@ pub struct MLHistory {
     pub actual_result: Option<serde_json::Value>, // For learning from errors
     pub created_at: DateTime<Utc>,
 }
-

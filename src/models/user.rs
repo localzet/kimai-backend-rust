@@ -17,4 +17,3 @@ pub struct CreateUser {
     pub mix_id: String,
     pub email: Option<String>,
 }
-

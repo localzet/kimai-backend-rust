@@ -1,10 +1,10 @@
-use sqlx::PgPool;
-use redis::Client as RedisClient;
-use tokio_cron_scheduler::{Job, JobScheduler};
 use chrono::Utc;
+use redis::Client as RedisClient;
+use sqlx::PgPool;
+use tokio_cron_scheduler::{Job, JobScheduler};
 
 use crate::config::Config;
-use crate::services::{MLService, KimaiService, CalendarService};
+use crate::services::{CalendarService, KimaiService, MLService};
 
 pub struct SyncService {
     pool: PgPool,
@@ -26,7 +26,7 @@ impl SyncService {
         config: Config,
     ) -> Self {
         let scheduler = JobScheduler::new().unwrap();
-        
+
         Self {
             pool,
             redis,
@@ -40,21 +40,19 @@ impl SyncService {
 
     pub async fn start(mut self) -> anyhow::Result<()> {
         let pool = self.pool.clone();
-        
+
         // Schedule sync job every hour
         self.scheduler
-            .add(
-                Job::new_async("0 0 * * * *", move |_uuid, _l| {
-                    let pool = pool.clone();
-                    Box::pin(async move {
-                        tracing::info!("Running scheduled sync");
-                        // Sync all users
-                        if let Err(e) = sync_all_users(&pool).await {
-                            tracing::error!("Sync error: {}", e);
-                        }
-                    })
-                })?
-            )
+            .add(Job::new_async("0 0 * * * *", move |_uuid, _l| {
+                let pool = pool.clone();
+                Box::pin(async move {
+                    tracing::info!("Running scheduled sync");
+                    // Sync all users
+                    if let Err(e) = sync_all_users(&pool).await {
+                        tracing::error!("Sync error: {}", e);
+                    }
+                })
+            })?)
             .await?;
 
         self.scheduler.start().await?;
@@ -70,7 +68,7 @@ async fn sync_all_users(pool: &PgPool) -> anyhow::Result<()> {
         FROM users u
         JOIN user_settings s ON u.id = s.user_id
         WHERE s.kimai_api_url IS NOT NULL AND s.kimai_api_url != ''
-        "#
+        "#,
     )
     .fetch_all(pool)
     .await?;
@@ -112,7 +110,7 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
 
         // Check if already exists
         let exists = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM timesheets WHERE user_id = $1 AND kimai_id = $2)"
+            "SELECT EXISTS(SELECT 1 FROM timesheets WHERE user_id = $1 AND kimai_id = $2)",
         )
         .bind(user_id)
         .bind(kimai_id)
@@ -130,21 +128,48 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
                     gen_random_uuid(), $1, $2, $3::timestamp, $4::timestamp, $5,
                     $6, $7, $8, $9, $10, $11, NOW(), NOW()
                 )
-                "#
+                "#,
             )
             .bind(user_id)
             .bind(kimai_id)
             .bind(begin)
             .bind(end)
             .bind(ts["duration"].as_i64().unwrap_or(0) as i32)
-            .bind(ts["project"].as_object().and_then(|p| p.get("id").and_then(|v| v.as_i64())).map(|v| v as i32))
-            .bind(ts["project"].as_object().and_then(|p| p.get("name").and_then(|v| v.as_str())).map(|s| s.to_string()))
-            .bind(ts["activity"].as_object().and_then(|a| a.get("id").and_then(|v| v.as_i64())).map(|v| v as i32))
-            .bind(ts["activity"].as_object().and_then(|a| a.get("name").and_then(|v| v.as_str())).map(|s| s.to_string()))
+            .bind(
+                ts["project"]
+                    .as_object()
+                    .and_then(|p| p.get("id").and_then(|v| v.as_i64()))
+                    .map(|v| v as i32),
+            )
+            .bind(
+                ts["project"]
+                    .as_object()
+                    .and_then(|p| p.get("name").and_then(|v| v.as_str()))
+                    .map(|s| s.to_string()),
+            )
+            .bind(
+                ts["activity"]
+                    .as_object()
+                    .and_then(|a| a.get("id").and_then(|v| v.as_i64()))
+                    .map(|v| v as i32),
+            )
+            .bind(
+                ts["activity"]
+                    .as_object()
+                    .and_then(|a| a.get("name").and_then(|v| v.as_str()))
+                    .map(|s| s.to_string()),
+            )
             .bind(ts["description"].as_str().map(|s| s.to_string()))
-            .bind(ts["tags"].as_array().map(|tags| {
-                tags.iter().filter_map(|t| t.as_str().map(|s| s.to_string())).collect::<Vec<String>>()
-            }).unwrap_or_default())
+            .bind(
+                ts["tags"]
+                    .as_array()
+                    .map(|tags| {
+                        tags.iter()
+                            .filter_map(|t| t.as_str().map(|s| s.to_string()))
+                            .collect::<Vec<String>>()
+                    })
+                    .unwrap_or_default(),
+            )
             .execute(pool)
             .await?;
         }
@@ -166,7 +191,7 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
                         WHERE user_id = $1
                         ORDER BY begin DESC
                         LIMIT 10000
-                        "#
+                        "#,
                     )
                     .bind(user_id)
                     .fetch_all(pool)
@@ -190,7 +215,10 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
                         .collect();
 
                     let calendar_service = CalendarService::new();
-                    if let Err(e) = calendar_service.sync_calendar(sync_type, &cal_sync, &timesheets_json).await {
+                    if let Err(e) = calendar_service
+                        .sync_calendar(sync_type, &cal_sync, &timesheets_json)
+                        .await
+                    {
                         tracing::warn!("Calendar sync error for user {}: {}", user_id, e);
                     } else {
                         tracing::info!("Calendar sync completed for user {}", user_id);
@@ -202,7 +230,7 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
 
     // Update or create sync state
     let sync_state_exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM sync_states WHERE user_id = $1)"
+        "SELECT EXISTS(SELECT 1 FROM sync_states WHERE user_id = $1)",
     )
     .bind(user_id)
     .fetch_one(pool)
@@ -230,4 +258,3 @@ async fn sync_user(pool: &PgPool, user: &sqlx::postgres::PgRow) -> anyhow::Resul
 
     Ok(())
 }
-

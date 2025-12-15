@@ -32,7 +32,8 @@ impl MLService {
             _ => return Err(anyhow::anyhow!("Unknown prediction type")),
         };
 
-        let response = self.client
+        let response = self
+            .client
             .post(&format!("{}{}", self.base_url, endpoint))
             .json(&input_data)
             .send()
@@ -49,13 +50,13 @@ impl MLService {
         context: &Option<Value>,
     ) -> anyhow::Result<Value> {
         use chrono::DateTime;
-        
+
         // Convert timesheets to ML format with proper date parsing
         let ml_timesheets: Vec<Value> = timesheets.iter()
             .filter_map(|ts| {
                 let begin_str = ts["begin"].as_str()?;
                 let begin = DateTime::parse_from_rfc3339(begin_str).ok()?;
-                
+
                 // Extract date components
                 let day_of_week = begin.weekday().num_days_from_monday() as i32;
                 let hour_of_day = begin.hour() as i32;
@@ -94,4 +95,3 @@ impl MLService {
         Ok(input)
     }
 }
-

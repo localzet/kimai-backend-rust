@@ -1,6 +1,6 @@
+use anyhow::{Context, Result};
+use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
-use chrono::{DateTime, Utc, Duration};
-use anyhow::{Result, Context};
 
 pub struct CalendarService;
 
@@ -22,11 +22,7 @@ impl CalendarService {
         }
     }
 
-    async fn sync_google_calendar(
-        &self,
-        config: &Value,
-        timesheets: &[Value],
-    ) -> Result<()> {
+    async fn sync_google_calendar(&self, config: &Value, timesheets: &[Value]) -> Result<()> {
         let client_id = config["googleClientId"]
             .as_str()
             .context("Missing googleClientId")?;
@@ -36,11 +32,8 @@ impl CalendarService {
         let access_token = config["googleAccessToken"]
             .as_str()
             .context("Missing googleAccessToken")?;
-        let refresh_token = config["googleRefreshToken"]
-            .as_str();
-        let calendar_id = config["googleCalendarId"]
-            .as_str()
-            .unwrap_or("primary");
+        let refresh_token = config["googleRefreshToken"].as_str();
+        let calendar_id = config["googleCalendarId"].as_str().unwrap_or("primary");
         let sync_past_days = config["syncPastDays"].as_u64().unwrap_or(30);
         let sync_future_days = config["syncFutureDays"].as_u64().unwrap_or(7);
 
@@ -108,7 +101,7 @@ impl CalendarService {
                 "https://www.googleapis.com/calendar/v3/calendars/{}/events",
                 calendar_id
             );
-            
+
             let search_response = client
                 .get(&search_url)
                 .query(&[
@@ -179,24 +172,19 @@ impl CalendarService {
         Ok(())
     }
 
-    async fn sync_notion(
-        &self,
-        config: &Value,
-        timesheets: &[Value],
-    ) -> Result<()> {
+    async fn sync_notion(&self, config: &Value, timesheets: &[Value]) -> Result<()> {
         let api_key = config["notionApiKey"]
             .as_str()
             .context("Missing notionApiKey")?;
         let database_id = config["notionDatabaseId"]
             .as_str()
             .context("Missing notionDatabaseId")?;
-        let project_templates: std::collections::HashMap<String, String> = config["notionProjectTemplates"]
+        let project_templates: std::collections::HashMap<String, String> = config
+            ["notionProjectTemplates"]
             .as_object()
             .map(|obj| {
                 obj.iter()
-                    .filter_map(|(k, v)| {
-                        v.as_str().map(|s| (k.clone(), s.to_string()))
-                    })
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
                     .collect()
             })
             .unwrap_or_default();

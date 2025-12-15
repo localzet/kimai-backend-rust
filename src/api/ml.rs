@@ -1,15 +1,8 @@
-use axum::{
-    extract::State,
-    http::StatusCode,
-    response::Json,
-    routing::post,
-    Router,
-    Extension,
-};
+use axum::{extract::State, http::StatusCode, response::Json, routing::post, Extension, Router};
+use redis::Client as RedisClient;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
-use redis::Client as RedisClient;
 
 use crate::auth::Claims;
 use crate::services::MLService;
@@ -37,16 +30,21 @@ async fn predict(
     Extension(claims): Extension<Claims>,
     Json(req): Json<MLRequest>,
 ) -> Result<Json<MLResponse>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
     // Check cache
-    let cache_key = format!("ml:{}:{}:{}", user_id, req.prediction_type, 
-        serde_json::to_string(&req.context).unwrap_or_default());
-    
-    let mut conn = redis.get_async_connection().await
+    let cache_key = format!(
+        "ml:{}:{}:{}",
+        user_id,
+        req.prediction_type,
+        serde_json::to_string(&req.context).unwrap_or_default()
+    );
+
+    let mut conn = redis
+        .get_async_connection()
+        .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    
+
     let cached: Option<String> = redis::cmd("GET")
         .arg(&cache_key)
         .query_async(&mut conn)
@@ -54,8 +52,8 @@ async fn predict(
         .ok();
 
     if let Some(cached_data) = cached {
-        let result: serde_json::Value = serde_json::from_str(&cached_data)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let result: serde_json::Value =
+            serde_json::from_str(&cached_data).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         return Ok(Json(MLResponse {
             result,
             cached: true,
@@ -63,13 +61,12 @@ async fn predict(
     }
 
     // Get user data from database
-    let timesheets_rows = sqlx::query(
-        "SELECT * FROM timesheets WHERE user_id = $1 ORDER BY begin DESC LIMIT 10000"
-    )
-    .bind(user_id)
-    .fetch_all(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let timesheets_rows =
+        sqlx::query("SELECT * FROM timesheets WHERE user_id = $1 ORDER BY begin DESC LIMIT 10000")
+            .bind(user_id)
+            .fetch_all(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Convert rows to JSON values
     let timesheets: Vec<serde_json::Value> = timesheets_rows.iter()
@@ -92,13 +89,11 @@ async fn predict(
         .collect();
 
     // Get user settings
-    let settings_row = sqlx::query(
-        "SELECT * FROM user_settings WHERE user_id = $1"
-    )
-    .bind(user_id)
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let settings_row = sqlx::query("SELECT * FROM user_settings WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let settings = settings_row.map(|row| {
         use sqlx::Row;
@@ -111,7 +106,8 @@ async fn predict(
     });
 
     // Call ML service
-    let result = ml_service.predict(&req.prediction_type, &timesheets, &settings, &req.context)
+    let result = ml_service
+        .predict(&req.prediction_type, &timesheets, &settings, &req.context)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
@@ -130,7 +126,7 @@ async fn predict(
         r#"
         INSERT INTO ml_history (id, user_id, prediction_type, input_data, output_data, created_at)
         VALUES ($1, $2, $3, $4, $5, NOW())
-        "#
+        "#,
     )
     .bind(history_id)
     .bind(user_id)
@@ -146,4 +142,3 @@ async fn predict(
         cached: false,
     }))
 }
-

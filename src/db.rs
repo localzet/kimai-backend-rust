@@ -13,7 +13,7 @@ pub async fn init(database_url: &str) -> anyhow::Result<PgPool> {
                 .database("kimai_backend")
                 .username("postgres")
                 .password("postgres")
-                .application_name("kimai-backend")
+                .application_name("kimai-backend"),
         )
         .await
         .or_else(|_| {
@@ -30,4 +30,3 @@ pub async fn init(database_url: &str) -> anyhow::Result<PgPool> {
 
 pub type DbPool = PgPool;
 pub type DbTransaction<'a> = Transaction<'a, Postgres>;
-

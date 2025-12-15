@@ -3,18 +3,17 @@ use axum::{
     http::StatusCode,
     response::Json,
     routing::{get, put},
-    Router,
-    Extension,
+    Extension, Router,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::Claims;
-use crate::models::{UserSettings, UserPreferences};
-use uuid::Uuid;
-use chrono::Utc;
+use crate::models::{UserPreferences, UserSettings};
 use axum::extract::Extension;
+use chrono::Utc;
+use uuid::Uuid;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateSettingsRequest {
@@ -37,17 +36,15 @@ async fn get_settings(
     State(pool): State<PgPool>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<UserSettings>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    let settings = sqlx::query_as::<_, UserSettings>(
-        "SELECT * FROM user_settings WHERE user_id = $1"
-    )
-    .bind(user_id)
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .ok_or(StatusCode::NOT_FOUND)?;
+    let settings =
+        sqlx::query_as::<_, UserSettings>("SELECT * FROM user_settings WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .ok_or(StatusCode::NOT_FOUND)?;
 
     Ok(Json(settings))
 }
@@ -57,17 +54,15 @@ async fn update_settings(
     Extension(claims): Extension<Claims>,
     Json(req): Json<UpdateSettingsRequest>,
 ) -> Result<Json<UserSettings>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
     // Get existing settings or create new
-    let existing = sqlx::query_as::<_, UserSettings>(
-        "SELECT * FROM user_settings WHERE user_id = $1"
-    )
-    .bind(user_id)
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let existing =
+        sqlx::query_as::<_, UserSettings>("SELECT * FROM user_settings WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let now = chrono::Utc::now();
 
@@ -109,7 +104,7 @@ async fn update_settings(
                 updated_at = $9
             WHERE user_id = $1
             RETURNING *
-            "#
+            "#,
         )
         .bind(user_id)
         .bind(&existing.kimai_api_url)
@@ -130,7 +125,7 @@ async fn update_settings(
         let id = Uuid::new_v4();
         let default_project_settings = serde_json::json!({});
         let default_prefs = UserPreferences::default();
-        
+
         sqlx::query_as::<_, UserSettings>(
             r#"
             INSERT INTO user_settings (
@@ -138,7 +133,7 @@ async fn update_settings(
                 project_settings, excluded_tags, user_preferences, created_at, updated_at
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING *
-            "#
+            "#,
         )
         .bind(id)
         .bind(user_id)
@@ -157,4 +152,3 @@ async fn update_settings(
 
     Ok(Json(settings))
 }
-

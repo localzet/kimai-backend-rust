@@ -19,8 +19,9 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         Ok(Config {
-            database_url: env::var("DATABASE_URL")
-                .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost:5432/kimai_backend".to_string()),
+            database_url: env::var("DATABASE_URL").unwrap_or_else(|_| {
+                "postgresql://postgres:postgres@localhost:5432/kimai_backend".to_string()
+            }),
             redis_url: env::var("REDIS_URL")
                 .unwrap_or_else(|_| "redis://localhost:6379".to_string()),
             ml_service_url: env::var("ML_SERVICE_URL")
@@ -31,8 +32,7 @@ impl Config {
                 .unwrap_or(3000),
             mix_id_api_url: env::var("MIX_ID_API_URL")
                 .unwrap_or_else(|_| "https://api.mixid.localzet.com".to_string()),
-            mix_id_api_key: env::var("MIX_ID_API_KEY")
-                .unwrap_or_else(|_| "".to_string()),
+            mix_id_api_key: env::var("MIX_ID_API_KEY").unwrap_or_else(|_| "".to_string()),
             jwt_secret: env::var("JWT_SECRET")
                 .unwrap_or_else(|_| "your-secret-key-change-in-production".to_string()),
             minio_endpoint: env::var("MINIO_ENDPOINT").ok(),
@@ -42,4 +42,3 @@ impl Config {
         })
     }
 }
-

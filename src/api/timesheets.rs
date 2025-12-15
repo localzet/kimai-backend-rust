@@ -3,16 +3,15 @@ use axum::{
     http::StatusCode,
     response::Json,
     routing::{get, post},
-    Router,
-    Extension,
+    Extension, Router,
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
-use chrono::{DateTime, Utc};
 
 use crate::auth::Claims;
-use crate::models::{Timesheet, CreateTimesheet};
+use crate::models::{CreateTimesheet, Timesheet};
 
 // Helper to extract Claims from request
 #[async_trait]
@@ -23,7 +22,8 @@ where
     type Rejection = StatusCode;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        parts.extensions
+        parts
+            .extensions
             .get::<Claims>()
             .cloned()
             .ok_or(StatusCode::UNAUTHORIZED)
@@ -47,7 +47,10 @@ pub struct TimesheetListResponse {
 
 pub fn routes(pool: PgPool) -> Router {
     Router::new()
-        .route("/api/timesheets", get(list_timesheets).post(create_timesheet))
+        .route(
+            "/api/timesheets",
+            get(list_timesheets).post(create_timesheet),
+        )
         .route("/api/timesheets/:id", get(get_timesheet))
         .with_state(pool)
 }
@@ -57,8 +60,7 @@ async fn list_timesheets(
     Extension(claims): Extension<Claims>,
     Query(query): Query<TimesheetQuery>,
 ) -> Result<Json<TimesheetListResponse>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
     let limit = query.limit.unwrap_or(100).min(1000);
     let offset = query.offset.unwrap_or(0);
@@ -86,7 +88,7 @@ async fn list_timesheets(
 
     // Simplified query - in production, use proper parameterized queries
     let timesheets = sqlx::query_as::<_, Timesheet>(
-        "SELECT * FROM timesheets WHERE user_id = $1 ORDER BY begin DESC LIMIT $2 OFFSET $3"
+        "SELECT * FROM timesheets WHERE user_id = $1 ORDER BY begin DESC LIMIT $2 OFFSET $3",
     )
     .bind(user_id)
     .bind(limit)
@@ -95,18 +97,13 @@ async fn list_timesheets(
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let total = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM timesheets WHERE user_id = $1"
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let total = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM timesheets WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    Ok(Json(TimesheetListResponse {
-        timesheets,
-        total,
-    }))
+    Ok(Json(TimesheetListResponse { timesheets, total }))
 }
 
 async fn get_timesheet(
@@ -114,18 +111,16 @@ async fn get_timesheet(
     Extension(claims): Extension<Claims>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Timesheet>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    let timesheet = sqlx::query_as::<_, Timesheet>(
-        "SELECT * FROM timesheets WHERE id = $1 AND user_id = $2"
-    )
-    .bind(id)
-    .bind(user_id)
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .ok_or(StatusCode::NOT_FOUND)?;
+    let timesheet =
+        sqlx::query_as::<_, Timesheet>("SELECT * FROM timesheets WHERE id = $1 AND user_id = $2")
+            .bind(id)
+            .bind(user_id)
+            .fetch_optional(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .ok_or(StatusCode::NOT_FOUND)?;
 
     Ok(Json(timesheet))
 }
@@ -135,8 +130,7 @@ async fn create_timesheet(
     Extension(claims): Extension<Claims>,
     Json(data): Json<CreateTimesheet>,
 ) -> Result<Json<Timesheet>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
     let id = Uuid::new_v4();
     let now = Utc::now();
@@ -149,7 +143,7 @@ async fn create_timesheet(
             description, tags, meta_fields, created_at, updated_at
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
         RETURNING *
-        "#
+        "#,
     )
     .bind(id)
     .bind(user_id)
@@ -172,4 +166,3 @@ async fn create_timesheet(
 
     Ok(Json(timesheet))
 }
-
