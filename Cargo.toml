@@ -37,8 +37,8 @@ tokio-cron-scheduler = "0.9"
 # Redis
 redis = { version = "0.24", features = ["tokio-comp", "connection-manager"] }
 
-# MinIO client
-s3 = { version = "0.33", features = ["native-tls"] }
+# MinIO client (optional, not currently used)
+# rust-s3 = { version = "0.33", features = ["native-tls"], optional = true }
 
 # Environment variables
 dotenv = "0.15"
