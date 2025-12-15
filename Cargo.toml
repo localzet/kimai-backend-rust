@@ -57,8 +57,8 @@ jsonwebtoken = "9.2"
 # Password hashing
 argon2 = "0.5"
 
-# ML module (local)
-kimai-ml = { path = "../kimai-ml-rust" }
+# ML module - accessed via HTTP API, not as a direct dependency
+# kimai-ml = { path = "../kimai-ml-rust" }  # Only needed for local development with direct integration
 
 # Configuration
 config = "0.14"
