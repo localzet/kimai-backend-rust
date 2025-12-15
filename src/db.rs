@@ -1,25 +1,11 @@
 use sqlx::{PgPool, Postgres, Transaction};
 
 pub async fn init(database_url: &str) -> anyhow::Result<PgPool> {
-    // Try to parse DATABASE_URL first
+    // Try to parse DATABASE_URL first; fall back to direct connect
     let pool = if let Ok(url) = database_url.parse::<sqlx::postgres::PgConnectOptions>() {
         PgPool::connect_with(url).await?
     } else {
-        // Fallback to default connection
-        PgPool::connect_with(
-            sqlx::postgres::PgConnectOptions::new()
-                .host("localhost")
-                .port(5432)
-                .database("kimai_backend")
-                .username("postgres")
-                .password("postgres")
-                .application_name("kimai-backend"),
-        )
-        .await
-        .or_else(|_| {
-            // Last resort: try direct connection
-            PgPool::connect(database_url)
-        })?
+        PgPool::connect(database_url).await?
     };
 
     // Run migrations

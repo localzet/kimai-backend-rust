@@ -2,6 +2,7 @@ use chrono::Utc;
 use redis::Client as RedisClient;
 use sqlx::PgPool;
 use tokio_cron_scheduler::{Job, JobScheduler};
+use sqlx::Row;
 
 use crate::config::Config;
 use crate::services::{CalendarService, KimaiService, MLService};
@@ -25,7 +26,7 @@ impl SyncService {
         calendar_service: CalendarService,
         config: Config,
     ) -> Self {
-        let scheduler = JobScheduler::new().unwrap();
+        let scheduler = JobScheduler::new().await.unwrap();
 
         Self {
             pool,

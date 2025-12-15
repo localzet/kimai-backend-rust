@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, Utc, Datelike, Timelike};
 use serde_json::Value;
 
+#[derive(Clone)]
 pub struct CalendarService;
 
 impl CalendarService {

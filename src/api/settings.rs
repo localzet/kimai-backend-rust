@@ -7,8 +7,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use uuid::Uuid;
-
 use crate::auth::Claims;
 use crate::models::{UserPreferences, UserSettings};
 

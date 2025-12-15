@@ -1,6 +1,7 @@
 use reqwest::Client;
 use serde_json::Value;
 
+#[derive(Clone)]
 pub struct KimaiService {
     client: Client,
 }
