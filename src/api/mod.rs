@@ -7,7 +7,7 @@ mod timesheets;
 use crate::auth::auth_middleware;
 use crate::config::Config;
 use crate::services::MLService;
-use axum::{middleware, Router};
+use axum::{middleware, response::Json, routing::get, Router};
 use redis::Client as RedisClient;
 use sqlx::PgPool;
 
