@@ -36,7 +36,7 @@ impl MLService {
 
         let response = self
             .client
-            .post(&format!("{}{}", self.base_url, endpoint))
+            .post(format!("{}{}", self.base_url, endpoint))
             .json(&input_data)
             .send()
             .await?;
@@ -64,7 +64,7 @@ impl MLService {
                 let hour_of_day = begin.hour() as i32;
                 let week_of_year = begin.iso_week().week() as i32;
                 let month = begin.month() as i32;
-                let year = begin.year() as i32;
+                let year = begin.year();
 
                 Some(serde_json::json!({
                     "id": ts["kimai_id"].as_i64().unwrap_or(0) as i32,

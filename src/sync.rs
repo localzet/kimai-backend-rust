@@ -7,6 +7,7 @@ use sqlx::Row;
 use crate::config::Config;
 use crate::services::{CalendarService, KimaiService, MLService};
 
+#[allow(dead_code)]
 pub struct SyncService {
     pool: PgPool,
     redis: RedisClient,

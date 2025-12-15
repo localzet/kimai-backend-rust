@@ -36,6 +36,7 @@ impl KimaiService {
         Ok(timesheets)
     }
 
+    #[allow(dead_code)]
     pub async fn fetch_projects(&self, api_url: &str, api_key: &str) -> anyhow::Result<Vec<Value>> {
         let url = format!("{}/api/projects", api_url);
 
