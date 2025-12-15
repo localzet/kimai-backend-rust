@@ -1,9 +1,9 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
     response::Json,
-    routing::{get, post},
-    Extension, Router,
+    routing::get,
+    Router,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -12,24 +12,6 @@ use uuid::Uuid;
 
 use crate::auth::Claims;
 use crate::models::{CreateTimesheet, Timesheet};
-
-// Helper to extract Claims from request
-#[async_trait]
-impl<S> FromRequestParts<S> for Claims
-where
-    S: Send + Sync,
-{
-    type Rejection = StatusCode;
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        parts
-            .extensions
-            .get::<Claims>()
-            .cloned()
-            .ok_or(StatusCode::UNAUTHORIZED)
-    }
-}
-use chrono::Utc;
 
 #[derive(Debug, Deserialize)]
 pub struct TimesheetQuery {

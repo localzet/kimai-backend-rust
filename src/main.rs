@@ -7,7 +7,6 @@ mod services;
 mod sync;
 mod utils;
 
-use axum::Router;
 use std::net::SocketAddr;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
