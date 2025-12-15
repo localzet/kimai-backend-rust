@@ -1,0 +1,23 @@
+services:
+  kimai-backend:
+    image: ghcr.io/localzet/kimai-backend:latest
+    container_name: kimai-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://kimai:kimai@postgres:5432/kimai_backend
+      REDIS_URL: redis://redis:6379
+      ML_SERVICE_URL: http://kimai-ml:8000
+      PORT: 3000
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks:
+      - external
+
+
+networks:
+  external:
+    name: external
+    external: true
