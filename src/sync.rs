@@ -14,7 +14,6 @@ pub struct SyncService {
     kimai_service: KimaiService,
     calendar_service: CalendarService,
     config: Config,
-    scheduler: JobScheduler,
 }
 
 impl SyncService {
@@ -26,8 +25,6 @@ impl SyncService {
         calendar_service: CalendarService,
         config: Config,
     ) -> Self {
-        let scheduler = JobScheduler::new().await.unwrap();
-
         Self {
             pool,
             redis,
@@ -35,15 +32,15 @@ impl SyncService {
             kimai_service,
             calendar_service,
             config,
-            scheduler,
         }
     }
 
-    pub async fn start(mut self) -> anyhow::Result<()> {
+    pub async fn start(self) -> anyhow::Result<()> {
         let pool = self.pool.clone();
+        let scheduler = JobScheduler::new().await?;
 
         // Schedule sync job every hour
-        self.scheduler
+        scheduler
             .add(Job::new_async("0 0 * * * *", move |_uuid, _l| {
                 let pool = pool.clone();
                 Box::pin(async move {
@@ -56,7 +53,7 @@ impl SyncService {
             })?)
             .await?;
 
-        self.scheduler.start().await?;
+        scheduler.start().await?;
         Ok(())
     }
 }

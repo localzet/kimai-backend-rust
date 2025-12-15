@@ -24,10 +24,10 @@ impl CalendarService {
     }
 
     async fn sync_google_calendar(&self, config: &Value, timesheets: &[Value]) -> Result<()> {
-        let client_id = config["googleClientId"]
+        let _client_id = config["googleClientId"]
             .as_str()
             .context("Missing googleClientId")?;
-        let client_secret = config["googleClientSecret"]
+        let _client_secret = config["googleClientSecret"]
             .as_str()
             .context("Missing googleClientSecret")?;
         let access_token = config["googleAccessToken"]
@@ -61,8 +61,8 @@ impl CalendarService {
         let client = reqwest::Client::new();
 
         // Refresh token if needed
-        let mut current_token = access_token.to_string();
-        if let Some(refresh) = refresh_token {
+        let current_token = access_token.to_string();
+        if let Some(_refresh) = refresh_token {
             // Try to refresh if token expired
             // For now, we'll use the access token directly
             // In production, implement token refresh logic
