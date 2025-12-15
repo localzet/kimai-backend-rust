@@ -11,6 +11,17 @@ use axum::{middleware, Router};
 use redis::Client as RedisClient;
 use sqlx::PgPool;
 
+async fn root() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "message": "Kimai API",
+        "version": "0.1.0"
+    }))
+}
+
+async fn health() -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "status": "ok" }))
+}
+
 pub fn routes(pool: PgPool, redis: RedisClient, ml_service: MLService, config: Config) -> Router {
     Router::new()
         .merge(auth::routes(pool.clone(), config.clone()))
@@ -23,5 +34,6 @@ pub fn routes(pool: PgPool, redis: RedisClient, ml_service: MLService, config: C
                 .merge(ml::routes(pool.clone(), redis, ml_service))
                 .layer(middleware::from_fn(auth_middleware)),
         )
-        .route("/health", axum::routing::get(|| async { "OK" }))
+        .route("/", get(root))
+        .route("/health", get(health))
 }
