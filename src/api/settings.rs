@@ -1,3 +1,5 @@
+use crate::auth::Claims;
+use crate::models::{UserPreferences, UserSettings};
 use axum::{
     extract::{Extension, State},
     http::StatusCode,
@@ -8,8 +10,6 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::auth::Claims;
-use crate::models::{UserPreferences, UserSettings};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateSettingsRequest {
