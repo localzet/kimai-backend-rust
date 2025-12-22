@@ -70,7 +70,7 @@ async fn websocket_handler(
 async fn handle_socket(
     socket: WebSocket,
     user_id: Uuid,
-    pool: PgPool,
+    _pool: PgPool,
     broadcast_tx: BroadcastSender,
 ) {
     let (mut sender, mut receiver) = socket.split();

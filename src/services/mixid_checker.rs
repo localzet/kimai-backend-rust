@@ -51,7 +51,7 @@ async fn run_once(pool: &PgPool, config: &Config, client: &reqwest::Client) -> a
         let user_id: uuid::Uuid = r.try_get("id")?;
         let token_opt: Option<String> = r.try_get("mix_access_token").ok();
         let refresh_opt: Option<String> = r.try_get("mix_refresh_token").ok();
-        let expires_at_opt: Option<chrono::DateTime<Utc>> = r.try_get("mix_token_expires_at").ok();
+        let _expires_at_opt: Option<chrono::DateTime<Utc>> = r.try_get("mix_token_expires_at").ok();
         if token_opt.is_none() {
             continue;
         }

@@ -92,7 +92,7 @@ pub(crate) async fn sync_user(
     pool: &PgPool,
     user: &sqlx::postgres::PgRow,
     broadcast_tx: &BroadcastSender,
-    is_manual: bool,
+    _is_manual: bool,
 ) -> anyhow::Result<()> {
     use sqlx::Row;
     let user_id: Uuid = user.get::<Uuid, _>(0);
@@ -200,9 +200,9 @@ pub(crate) async fn sync_user(
             .bind(begin)
             .bind(end)
             .bind(duration)
-            .bind(&project_id)
+            .bind(project_id)
             .bind(&project_name)
-            .bind(&activity_id)
+            .bind(activity_id)
             .bind(&activity_name)
             .bind(&description)
             .bind(&tags)
@@ -228,9 +228,9 @@ pub(crate) async fn sync_user(
             .bind(begin)
             .bind(end)
             .bind(duration)
-            .bind(&project_id)
+            .bind(project_id)
             .bind(&project_name)
-            .bind(&activity_id)
+            .bind(activity_id)
             .bind(&activity_name)
             .bind(&description)
             .bind(&tags)
