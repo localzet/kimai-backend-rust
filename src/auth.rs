@@ -1,21 +1,26 @@
-use axum::{extract::Request, http::StatusCode, middleware::Next, response::Response};
+use axum::{extract::{Request, State}, http::StatusCode, middleware::Next, response::Response};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use crate::config::Config;
+use redis::Client as RedisClient;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
     pub user_id: String,
     pub mix_id: String,
+    pub token_version: i32,
     pub exp: usize,
 }
-
-pub fn create_token(user_id: &str, mix_id: &str, secret: &str) -> anyhow::Result<String> {
-    let exp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as usize + 86400 * 7; // 7 days
+pub fn create_token(user_id: &str, mix_id: &str, token_version: i32, secret: &str) -> anyhow::Result<String> {
+    // Short lived access token (1 hour)
+    let exp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as usize + 3600; // 1 hour
 
     let claims = Claims {
         user_id: user_id.to_string(),
         mix_id: mix_id.to_string(),
+        token_version,
         exp,
     };
 
@@ -38,7 +43,7 @@ pub fn verify_token(token: &str, secret: &str) -> anyhow::Result<Claims> {
     Ok(token_data.claims)
 }
 
-pub async fn auth_middleware(mut req: Request, next: Next) -> Result<Response, StatusCode> {
+pub async fn auth_middleware(State((pool, _redis, _config)): State<(PgPool, RedisClient, Config)>, mut req: Request, next: Next) -> Result<Response, StatusCode> {
     // Skip auth for public routes
     let path = req.uri().path();
     if path.starts_with("/api/auth/") 
@@ -63,6 +68,25 @@ pub async fn auth_middleware(mut req: Request, next: Next) -> Result<Response, S
         .unwrap_or_else(|_| "your-secret-key-change-in-production".to_string());
 
     let claims = verify_token(token, &secret).map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    // Validate token_version against DB to allow server-side invalidation
+    let user_id = &claims.user_id;
+    let row = sqlx::query_scalar!(
+        "SELECT token_version FROM users WHERE id = $1",
+        user_id
+    )
+    .fetch_optional(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let db_token_version = match row {
+        Some(v) => v,
+        None => return Err(StatusCode::UNAUTHORIZED),
+    };
+
+    if db_token_version != claims.token_version {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
 
     req.extensions_mut().insert(claims);
 

@@ -40,9 +40,9 @@ pub fn routes(
                 .merge(timesheets::routes(pool.clone()))
                 .merge(settings::routes(pool.clone()))
                 .merge(sync::routes(pool.clone(), broadcast_tx.clone()))
-                .merge(ml::routes(pool.clone(), redis, ml_service))
+                .merge(ml::routes(pool.clone(), redis.clone(), ml_service))
                 .merge(websocket::routes(pool.clone(), broadcast_tx.clone()))
-                .layer(middleware::from_fn(auth_middleware)),
+                .layer(middleware::from_fn_with_state((pool.clone(), redis.clone(), config.clone()), auth_middleware)),
         )
         .route("/", get(root))
         .route("/health", get(health))

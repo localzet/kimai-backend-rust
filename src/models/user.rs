@@ -8,6 +8,11 @@ pub struct User {
     pub id: Uuid,
     pub mix_id: String,
     pub email: Option<String>,
+    pub mix_access_token: Option<String>,
+    pub mix_refresh_token: Option<String>,
+    pub mix_token_expires_at: Option<chrono::DateTime<Utc>>,
+    pub mix_token_last_checked_at: Option<chrono::DateTime<Utc>>,
+    pub token_version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

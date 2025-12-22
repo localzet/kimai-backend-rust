@@ -9,6 +9,8 @@ pub struct Config {
     pub port: u16,
     pub mix_id_api_url: String,
     pub mix_id_api_key: String,
+    pub mix_id_client_id: Option<String>,
+    pub mix_id_client_secret: Option<String>,
     pub jwt_secret: String,
     pub minio_endpoint: Option<String>,
     pub minio_access_key: Option<String>,
@@ -33,6 +35,8 @@ impl Config {
             mix_id_api_url: env::var("MIX_ID_API_URL")
                 .unwrap_or_else(|_| "https://api.mixid.localzet.com".to_string()),
             mix_id_api_key: env::var("MIX_ID_API_KEY").unwrap_or_else(|_| "".to_string()),
+            mix_id_client_id: env::var("MIX_ID_CLIENT_ID").ok(),
+            mix_id_client_secret: env::var("MIX_ID_CLIENT_SECRET").ok(),
             jwt_secret: env::var("JWT_SECRET")
                 .unwrap_or_else(|_| "your-secret-key-change-in-production".to_string()),
             minio_endpoint: env::var("MINIO_ENDPOINT").ok(),

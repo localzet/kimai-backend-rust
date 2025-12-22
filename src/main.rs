@@ -60,6 +60,11 @@ async fn main() -> anyhow::Result<()> {
     });
     tracing::info!("Sync service started");
 
+    // Start MIX ID token checker background service
+    match crate::services::mixid_checker::start_checker(pool.clone(), config.clone()) {
+        _handle => tracing::info!("Mix ID checker started"),
+    }
+
     // Build application
     let app = api::routes(
         pool.clone(),

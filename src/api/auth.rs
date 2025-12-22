@@ -3,8 +3,9 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
+use axum::http::HeaderMap;
 
-use crate::auth::create_token;
+use crate::auth::{create_token, verify_token};
 use crate::config::Config;
 use crate::models::User;
 
@@ -17,15 +18,242 @@ pub struct AuthRequest {
 pub struct AuthResponse {
     pub token: String,
     pub user_id: String,
+    pub refresh_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RefreshRequest {
+    pub refresh_token: String,
+}
+
+async fn create_session(pool: &PgPool, user_id: uuid::Uuid, ip: Option<String>, user_agent: Option<String>) -> anyhow::Result<String> {
+    let refresh_token = Uuid::new_v4().to_string();
+    let expires_at = chrono::Utc::now() + chrono::Duration::days(30);
+
+    sqlx::query(
+        "INSERT INTO sessions (id, user_id, refresh_token, expires_at, last_used_at, ip_address, user_agent, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8)"
+    )
+    .bind(user_id)
+    .bind(&refresh_token)
+    .bind(expires_at)
+    .bind(chrono::Utc::now())
+    .bind(ip)
+    .bind(user_agent)
+    .bind(chrono::Utc::now())
+    .bind(chrono::Utc::now())
+    .execute(pool)
+    .await
+    .map_err(|e| anyhow::anyhow!("DB error: {}", e))?;
+
+    Ok(refresh_token)
 }
 
 pub fn routes(pool: PgPool, config: Config) -> Router {
     Router::new()
         .route("/api/auth/login", post(login))
+    .route("/api/auth/mixid/exchange", post(mixid_exchange))
+    .route("/api/auth/logout", post(logout))
         .route("/api/auth/register", post(register))
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/verify", post(verify))
         .with_state((pool, config))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExchangeRequest {
+    pub code: String,
+    pub redirect_uri: Option<String>,
+}
+
+async fn mixid_exchange(
+    State((pool, config)): State<(PgPool, Config)>,
+    Json(req): Json<ExchangeRequest>,
+) -> Result<Json<AuthResponse>, StatusCode> {
+    // Ensure backend has client credentials
+    let client_id = match &config.mix_id_client_id {
+        Some(v) if !v.is_empty() => v.clone(),
+        _ => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let client_secret = match &config.mix_id_client_secret {
+        Some(v) if !v.is_empty() => v.clone(),
+        _ => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+
+    // Exchange code for MIX ID tokens (server-side, using secret)
+    let client = reqwest::Client::new();
+    let mut body = serde_json::Map::new();
+    body.insert("code".to_string(), serde_json::Value::String(req.code.clone()));
+    body.insert("clientId".to_string(), serde_json::Value::String(client_id));
+    body.insert("clientSecret".to_string(), serde_json::Value::String(client_secret));
+    if let Some(ru) = req.redirect_uri.clone() {
+        body.insert("redirectUri".to_string(), serde_json::Value::String(ru));
+    }
+
+    let token_resp = client
+        .post(format!("{}/auth/oauth/token", config.mix_id_api_url))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    if !token_resp.status().is_success() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let token_json: serde_json::Value = token_resp
+        .json()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let access_token = token_json["access_token"]
+        .as_str()
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .to_string();
+    let refresh_token = token_json["refresh_token"].as_str().map(|s| s.to_string());
+    let expires_in = token_json["expires_in"].as_i64().unwrap_or(0);
+    let expires_at = if expires_in > 0 {
+        Some(chrono::Utc::now() + chrono::Duration::seconds(expires_in))
+    } else {
+        None
+    };
+
+    // Now validate/access user info from MIX ID
+    let user_resp = client
+        .get(format!("{}/api/v1/user/me", config.mix_id_api_url))
+        .header("Authorization", format!("Bearer {}", access_token))
+        .send()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    if !user_resp.status().is_success() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let mix_user: serde_json::Value = user_resp
+        .json()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let mix_id = mix_user["id"]
+        .as_str()
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .to_string();
+    let email = mix_user["email"].as_str().map(|s| s.to_string());
+
+    // Find or create user
+    // Upsert or create user and store tokens
+    let existing = sqlx::query_as::<_, User>("SELECT * FROM users WHERE mix_id = $1")
+        .bind(&mix_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let user = if let Some(u) = existing {
+        // Update stored tokens
+        let _ = sqlx::query!(
+            "UPDATE users SET mix_access_token = $1, mix_refresh_token = $2, mix_token_expires_at = $3, mix_token_last_checked_at = $4, updated_at = $5 WHERE id = $6",
+            access_token,
+            refresh_token,
+            expires_at,
+            chrono::Utc::now(),
+            chrono::Utc::now(),
+            u.id
+        )
+        .execute(&pool)
+        .await;
+
+        // Fetch fresh user row
+        sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+            .bind(u.id)
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    } else {
+        // Create new user with tokens
+        let user_id = Uuid::new_v4();
+        let now = chrono::Utc::now();
+        sqlx::query(
+            "INSERT INTO users (id, mix_id, email, mix_access_token, mix_refresh_token, mix_token_expires_at, mix_token_last_checked_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+        )
+        .bind(user_id)
+        .bind(&mix_id)
+        .bind(&email)
+        .bind(access_token.clone())
+        .bind(refresh_token.clone())
+        .bind(expires_at)
+        .bind(chrono::Utc::now())
+        .bind(now)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        // Create initial sync state
+        let sync_state_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO sync_states (id, user_id, sync_status, created_at, updated_at) VALUES ($1, $2, 'idle', $3, $4)"
+        )
+        .bind(sync_state_id)
+        .bind(user_id)
+        .bind(now)
+        .bind(now)
+        .execute(&pool)
+        .ok(); // Don't fail if sync state creation fails
+
+        // Fetch created user
+        sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    };
+
+    // Create JWT token (include user's token_version)
+    let token = create_token(&user.id.to_string(), &user.mix_id, user.token_version, &config.jwt_secret)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // Create session and return refresh token
+    let ip = None::<String>;
+    let ua = None::<String>;
+    let refresh = create_session(&pool, user.id, ip, ua).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(AuthResponse {
+        token,
+        user_id: user.id.to_string(),
+        refresh_token: Some(refresh),
+    }))
+}
+
+async fn logout(
+    State((pool, config)): State<(PgPool, Config)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    // Read Authorization header
+    let auth_header = headers
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    if !auth_header.starts_with("Bearer ") {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let token = &auth_header[7..];
+    let secret = &config.jwt_secret;
+    let claims = verify_token(token, secret).map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    // Increment token_version to invalidate existing tokens and clear stored MIX ID tokens
+    let now = chrono::Utc::now();
+    sqlx::query(
+        "UPDATE users SET token_version = token_version + 1, mix_access_token = NULL, mix_refresh_token = NULL, mix_token_expires_at = NULL, mix_token_last_checked_at = NULL, updated_at = $1 WHERE id = $2",
+    )
+    .bind(now)
+    .bind(&claims.user_id)
+    .execute(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
 }
 
 async fn login(
@@ -57,24 +285,42 @@ async fn login(
     let email = mix_user["email"].as_str().map(|s| s.to_string());
 
     // Find or create user
-    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE mix_id = $1")
+    // Upsert or create user and store mix token provided by frontend
+    let existing = sqlx::query_as::<_, User>("SELECT * FROM users WHERE mix_id = $1")
         .bind(&mix_id)
         .fetch_optional(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let user = if let Some(user) = user {
-        user
+    let user = if let Some(u) = existing {
+        // Update stored token and last checked
+        let _ = sqlx::query!(
+            "UPDATE users SET mix_access_token = $1, mix_token_last_checked_at = $2, updated_at = $3 WHERE id = $4",
+            req.mix_id_token,
+            chrono::Utc::now(),
+            chrono::Utc::now(),
+            u.id
+        )
+        .execute(&pool)
+        .await;
+
+        sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+            .bind(u.id)
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     } else {
-        // Create new user
+        // Create new user and persist mix token
         let user_id = Uuid::new_v4();
         let now = Utc::now();
         sqlx::query(
-            "INSERT INTO users (id, mix_id, email, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)"
+            "INSERT INTO users (id, mix_id, email, mix_access_token, mix_token_last_checked_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)"
         )
         .bind(user_id)
         .bind(&mix_id)
         .bind(&email)
+        .bind(req.mix_id_token.clone())
+        .bind(chrono::Utc::now())
         .bind(now)
         .bind(now)
         .execute(&pool)
@@ -94,22 +340,26 @@ async fn login(
         .await
         .ok(); // Don't fail if sync state creation fails
 
-        User {
-            id: user_id,
-            mix_id,
-            email,
-            created_at: now,
-            updated_at: now,
-        }
+        sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     };
 
-    // Create JWT token
-    let token = create_token(&user.id.to_string(), &user.mix_id, &config.jwt_secret)
+    // Create JWT token (include token_version)
+    let token = create_token(&user.id.to_string(), &user.mix_id, user.token_version, &config.jwt_secret)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // Create session and return refresh token
+    let ip = None::<String>;
+    let ua = None::<String>;
+    let refresh = create_session(&pool, user.id, ip, ua).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(Json(AuthResponse {
         token,
         user_id: user.id.to_string(),
+        refresh_token: Some(refresh),
     }))
 }
 
@@ -123,46 +373,57 @@ async fn register(
 
 async fn refresh(
     State((pool, config)): State<(PgPool, Config)>,
-    Json(req): Json<AuthRequest>,
+    Json(req): Json<RefreshRequest>,
 ) -> Result<Json<AuthResponse>, StatusCode> {
-    // Verify token and issue new one
-    let client = reqwest::Client::new();
-    let response = client
-        .get(format!("{}/api/v1/user/me", config.mix_id_api_url))
-        .header("Authorization", format!("Bearer {}", req.mix_id_token))
-        .send()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Find session by refresh token
+    let session = sqlx::query!(
+        "SELECT id, user_id, expires_at, revoked FROM sessions WHERE refresh_token = $1",
+        req.refresh_token
+    )
+    .fetch_optional(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    if !response.status().is_success() {
+    let sess = match session {
+        Some(s) => s,
+        None => return Err(StatusCode::UNAUTHORIZED),
+    };
+
+    if sess.revoked.unwrap_or(false) {
         return Err(StatusCode::UNAUTHORIZED);
     }
 
-    let mix_user: serde_json::Value = response
-        .json()
+    if let Some(exp) = sess.expires_at {
+        if exp < chrono::Utc::now() {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+    }
+
+    // Get user
+    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+        .bind(sess.user_id)
+        .fetch_one(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mix_id = mix_user["id"]
-        .as_str()
-        .ok_or(StatusCode::BAD_REQUEST)?
-        .to_string();
-
-    // Find user
-    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE mix_id = $1")
-        .bind(&mix_id)
-        .fetch_optional(&pool)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-
-    // Create new JWT token
-    let token = create_token(&user.id.to_string(), &user.mix_id, &config.jwt_secret)
+    // Issue new access token
+    let token = create_token(&user.id.to_string(), &user.mix_id, user.token_version, &config.jwt_secret)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // Update session last_used_at
+    let _ = sqlx::query!(
+        "UPDATE sessions SET last_used_at = $1, updated_at = $2 WHERE id = $3",
+        chrono::Utc::now(),
+        chrono::Utc::now(),
+        sess.id
+    )
+    .execute(&pool)
+    .await;
 
     Ok(Json(AuthResponse {
         token,
         user_id: user.id.to_string(),
+        refresh_token: Some(req.refresh_token),
     }))
 }
 
