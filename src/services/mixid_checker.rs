@@ -1,10 +1,10 @@
 use crate::config::Config;
-use sqlx::{PgPool, Row};
 use chrono::Utc;
-use std::time::Duration;
 use reqwest::StatusCode as ReqStatus;
+use sqlx::{PgPool, Row};
+use std::time::Duration;
 use tokio::task::JoinHandle;
-use tracing::{info, warn, error};
+use tracing::{error, info, warn};
 
 pub fn start_checker(pool: PgPool, config: Config) -> JoinHandle<()> {
     // Interval in minutes
@@ -75,8 +75,14 @@ async fn run_once(pool: &PgPool, config: &Config, client: &reqwest::Client) -> a
                         .bind(user_id)
                         .execute(pool)
                         .await;
-                } else if rsp.status() == ReqStatus::UNAUTHORIZED || rsp.status() == ReqStatus::FORBIDDEN {
-                    warn!("mixid_checker: token invalid for user {} (status {})", user_id, rsp.status());
+                } else if rsp.status() == ReqStatus::UNAUTHORIZED
+                    || rsp.status() == ReqStatus::FORBIDDEN
+                {
+                    warn!(
+                        "mixid_checker: token invalid for user {} (status {})",
+                        user_id,
+                        rsp.status()
+                    );
                     // Try to refresh using refresh token if available
                     if let Some(rt) = refresh_opt.clone() {
                         match try_refresh_token(pool, config, client, user_id, &rt).await {
@@ -106,7 +112,11 @@ async fn run_once(pool: &PgPool, config: &Config, client: &reqwest::Client) -> a
                         .bind(user_id)
                         .execute(pool)
                         .await;
-                    warn!("mixid_checker: unexpected status {} for user {}", rsp.status(), user_id);
+                    warn!(
+                        "mixid_checker: unexpected status {} for user {}",
+                        rsp.status(),
+                        user_id
+                    );
                 }
             }
             Err(e) => {
@@ -125,7 +135,13 @@ async fn run_once(pool: &PgPool, config: &Config, client: &reqwest::Client) -> a
     Ok(())
 }
 
-async fn try_refresh_token(pool: &PgPool, config: &Config, client: &reqwest::Client, user_id: uuid::Uuid, refresh_token: &str) -> anyhow::Result<bool> {
+async fn try_refresh_token(
+    pool: &PgPool,
+    config: &Config,
+    client: &reqwest::Client,
+    user_id: uuid::Uuid,
+    refresh_token: &str,
+) -> anyhow::Result<bool> {
     // Ensure client credentials are available
     let client_id = match &config.mix_id_client_id {
         Some(v) if !v.is_empty() => v.clone(),
@@ -138,11 +154,20 @@ async fn try_refresh_token(pool: &PgPool, config: &Config, client: &reqwest::Cli
 
     // Prepare body - try common names for refresh
     let mut body = serde_json::Map::new();
-    body.insert("refresh_token".to_string(), serde_json::Value::String(refresh_token.to_string()));
+    body.insert(
+        "refresh_token".to_string(),
+        serde_json::Value::String(refresh_token.to_string()),
+    );
     body.insert("clientId".to_string(), serde_json::Value::String(client_id));
-    body.insert("clientSecret".to_string(), serde_json::Value::String(client_secret));
+    body.insert(
+        "clientSecret".to_string(),
+        serde_json::Value::String(client_secret),
+    );
     // Some implementations accept refreshToken key
-    body.insert("refreshToken".to_string(), serde_json::Value::String(refresh_token.to_string()));
+    body.insert(
+        "refreshToken".to_string(),
+        serde_json::Value::String(refresh_token.to_string()),
+    );
 
     let resp = client
         .post(format!("{}/auth/oauth/token", config.mix_id_api_url))
@@ -155,11 +180,18 @@ async fn try_refresh_token(pool: &PgPool, config: &Config, client: &reqwest::Cli
         return Ok(false);
     }
 
-    let token_json: serde_json::Value = resp.json().await.map_err(|e| anyhow::anyhow!("bad json: {}", e))?;
+    let token_json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| anyhow::anyhow!("bad json: {}", e))?;
     let access_token = token_json["access_token"].as_str().map(|s| s.to_string());
     let new_refresh = token_json["refresh_token"].as_str().map(|s| s.to_string());
     let expires_in = token_json["expires_in"].as_i64().unwrap_or(0);
-    let expires_at = if expires_in > 0 { Some(Utc::now() + chrono::Duration::seconds(expires_in)) } else { None };
+    let expires_at = if expires_in > 0 {
+        Some(Utc::now() + chrono::Duration::seconds(expires_in))
+    } else {
+        None
+    };
 
     if let Some(at) = access_token {
         // Update DB

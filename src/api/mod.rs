@@ -12,8 +12,8 @@ use axum::{middleware, response::Json, routing::get, Router};
 use redis::Client as RedisClient;
 use sqlx::PgPool;
 
-pub use websocket::{BroadcastSender, send_timesheet_update};
 pub use websocket::BroadcastMessage;
+pub use websocket::{send_timesheet_update, BroadcastSender};
 
 async fn root() -> Json<serde_json::Value> {
     Json(serde_json::json!({
@@ -43,7 +43,10 @@ pub fn routes(
                 .merge(sync::routes(pool.clone(), broadcast_tx.clone()))
                 .merge(ml::routes(pool.clone(), redis.clone(), ml_service))
                 .merge(websocket::routes(pool.clone(), broadcast_tx.clone()))
-                .layer(middleware::from_fn_with_state((pool.clone(), redis.clone(), config.clone()), auth_middleware)),
+                .layer(middleware::from_fn_with_state(
+                    (pool.clone(), redis.clone(), config.clone()),
+                    auth_middleware,
+                )),
         )
         .route("/", get(root))
         .route("/health", get(health))

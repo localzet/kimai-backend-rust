@@ -96,7 +96,11 @@ async fn handle_socket(
                     "type": msg.message_type,
                     "payload": msg.payload
                 });
-                if sender.send(Message::Text(json_msg.to_string())).await.is_err() {
+                if sender
+                    .send(Message::Text(json_msg.to_string()))
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -128,4 +132,3 @@ pub fn send_timesheet_update(
         payload: json!({ "timesheets": timesheets }),
     });
 }
-

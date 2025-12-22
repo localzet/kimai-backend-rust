@@ -1,9 +1,9 @@
+use axum::http::HeaderMap;
 use axum::{extract::State, http::StatusCode, response::Json, routing::post, Router};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
-use axum::http::HeaderMap;
 
 use crate::auth::{create_token, verify_token};
 use crate::config::Config;
@@ -26,7 +26,12 @@ pub struct RefreshRequest {
     pub refresh_token: String,
 }
 
-async fn create_session(pool: &PgPool, user_id: uuid::Uuid, ip: Option<String>, user_agent: Option<String>) -> anyhow::Result<String> {
+async fn create_session(
+    pool: &PgPool,
+    user_id: uuid::Uuid,
+    ip: Option<String>,
+    user_agent: Option<String>,
+) -> anyhow::Result<String> {
     let refresh_token = Uuid::new_v4().to_string();
     let expires_at = chrono::Utc::now() + chrono::Duration::days(30);
 
@@ -51,8 +56,8 @@ async fn create_session(pool: &PgPool, user_id: uuid::Uuid, ip: Option<String>, 
 pub fn routes(pool: PgPool, config: Config) -> Router {
     Router::new()
         .route("/api/auth/login", post(login))
-    .route("/api/auth/mixid/exchange", post(mixid_exchange))
-    .route("/api/auth/logout", post(logout))
+        .route("/api/auth/mixid/exchange", post(mixid_exchange))
+        .route("/api/auth/logout", post(logout))
         .route("/api/auth/register", post(register))
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/verify", post(verify))
@@ -82,9 +87,15 @@ async fn mixid_exchange(
     // Exchange code for MIX ID tokens (server-side, using secret)
     let client = reqwest::Client::new();
     let mut body = serde_json::Map::new();
-    body.insert("code".to_string(), serde_json::Value::String(req.code.clone()));
+    body.insert(
+        "code".to_string(),
+        serde_json::Value::String(req.code.clone()),
+    );
     body.insert("clientId".to_string(), serde_json::Value::String(client_id));
-    body.insert("clientSecret".to_string(), serde_json::Value::String(client_secret));
+    body.insert(
+        "clientSecret".to_string(),
+        serde_json::Value::String(client_secret),
+    );
     if let Some(ru) = req.redirect_uri.clone() {
         body.insert("redirectUri".to_string(), serde_json::Value::String(ru));
     }
@@ -208,13 +219,20 @@ async fn mixid_exchange(
     };
 
     // Create JWT token (include user's token_version)
-    let token = create_token(&user.id.to_string(), &user.mix_id, user.token_version, &config.jwt_secret)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let token = create_token(
+        &user.id.to_string(),
+        &user.mix_id,
+        user.token_version,
+        &config.jwt_secret,
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Create session and return refresh token
     let ip = None::<String>;
     let ua = None::<String>;
-    let refresh = create_session(&pool, user.id, ip, ua).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let refresh = create_session(&pool, user.id, ip, ua)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(Json(AuthResponse {
         token,
@@ -345,13 +363,20 @@ async fn login(
     };
 
     // Create JWT token (include token_version)
-    let token = create_token(&user.id.to_string(), &user.mix_id, user.token_version, &config.jwt_secret)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let token = create_token(
+        &user.id.to_string(),
+        &user.mix_id,
+        user.token_version,
+        &config.jwt_secret,
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Create session and return refresh token
     let ip = None::<String>;
     let ua = None::<String>;
-    let refresh = create_session(&pool, user.id, ip, ua).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let refresh = create_session(&pool, user.id, ip, ua)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(Json(AuthResponse {
         token,
@@ -373,16 +398,22 @@ async fn refresh(
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<AuthResponse>, StatusCode> {
     // Find session by refresh token
-    let session_row = sqlx::query("SELECT id, user_id, expires_at, revoked FROM sessions WHERE refresh_token = $1")
-        .bind(&req.refresh_token)
-        .fetch_optional(&pool)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let session_row = sqlx::query(
+        "SELECT id, user_id, expires_at, revoked FROM sessions WHERE refresh_token = $1",
+    )
+    .bind(&req.refresh_token)
+    .fetch_optional(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let sess = match session_row {
         Some(r) => {
-            let id: uuid::Uuid = r.try_get("id").map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            let user_id: uuid::Uuid = r.try_get("user_id").map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let id: uuid::Uuid = r
+                .try_get("id")
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let user_id: uuid::Uuid = r
+                .try_get("user_id")
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             let expires_at: Option<chrono::DateTime<Utc>> = r.try_get("expires_at").ok();
             let revoked: Option<bool> = r.try_get("revoked").ok();
             // pack into a tuple-like struct for reuse below
@@ -392,7 +423,8 @@ async fn refresh(
     };
 
     // destructure our packed session
-    let (sess_id, sess_user_id, sess_expires_at, sess_revoked) = (sess.0 .0, sess.0 .1, sess.0 .2, sess.0 .3);
+    let (sess_id, sess_user_id, sess_expires_at, sess_revoked) =
+        (sess.0 .0, sess.0 .1, sess.0 .2, sess.0 .3);
     if sess_revoked.unwrap_or(false) {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -411,8 +443,13 @@ async fn refresh(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Issue new access token
-    let token = create_token(&user.id.to_string(), &user.mix_id, user.token_version, &config.jwt_secret)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let token = create_token(
+        &user.id.to_string(),
+        &user.mix_id,
+        user.token_version,
+        &config.jwt_secret,
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Update session last_used_at
     let _ = sqlx::query("UPDATE sessions SET last_used_at = $1, updated_at = $2 WHERE id = $3")

@@ -332,7 +332,7 @@ pub(crate) async fn sync_user(
     // Get timesheets for the current period (1 month back, 1 week forward for display)
     let display_start = Utc::now() - Duration::days(30);
     let display_end = Utc::now() + Duration::days(7);
-    
+
     let display_timesheets = sqlx::query(
         r#"
         SELECT 
