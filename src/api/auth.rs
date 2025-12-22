@@ -209,6 +209,7 @@ async fn mixid_exchange(
                 tracing::error!("mixid_exchange: db error fetching user row: {}", e);
                 (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"db_error_fetch_user"})))
             })?
+        } else {
         // Create new user with tokens
         let user_id = Uuid::new_v4();
         let now = chrono::Utc::now();
@@ -253,6 +254,8 @@ async fn mixid_exchange(
                 tracing::error!("mixid_exchange: db error fetching created user: {}", e);
                 (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"db_error_fetch_created_user"})))
             })?
+
+        };
 
     // Create JWT token (include user's token_version)
     let token = create_token(
