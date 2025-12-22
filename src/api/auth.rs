@@ -79,14 +79,20 @@ async fn mixid_exchange(
         Some(v) if !v.is_empty() => v.clone(),
         _ => {
             tracing::error!("mixid_exchange: missing MIX_ID_CLIENT_ID in config");
-            return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"missing_mix_id_client_id"}))));
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"missing_mix_id_client_id"})),
+            ));
         }
     };
     let client_secret = match &config.mix_id_client_secret {
         Some(v) if !v.is_empty() => v.clone(),
         _ => {
             tracing::error!("mixid_exchange: missing MIX_ID_CLIENT_SECRET in config");
-            return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"missing_mix_id_client_secret"}))));
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"missing_mix_id_client_secret"})),
+            ));
         }
     };
 
@@ -113,14 +119,31 @@ async fn mixid_exchange(
         .await
         .map_err(|e| {
             tracing::error!("mixid_exchange: token exchange request failed: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"token_request_failed","detail": format!("{}", e)})))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(
+                    serde_json::json!({"error":"token_request_failed","detail": format!("{}", e)}),
+                ),
+            )
         })?;
 
     if !token_resp.status().is_success() {
         let status = token_resp.status();
-        let body_text = token_resp.text().await.unwrap_or_else(|_| "<no body>".to_string());
-        tracing::error!("mixid_exchange: token endpoint returned {}: {}", status, body_text);
-        return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"token_exchange_failed","status": status.as_u16(), "body": body_text}))));
+        let body_text = token_resp
+            .text()
+            .await
+            .unwrap_or_else(|_| "<no body>".to_string());
+        tracing::error!(
+            "mixid_exchange: token endpoint returned {}: {}",
+            status,
+            body_text
+        );
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(
+                serde_json::json!({"error":"token_exchange_failed","status": status.as_u16(), "body": body_text}),
+            ),
+        ));
     }
 
     let token_json: serde_json::Value = token_resp
@@ -131,11 +154,13 @@ async fn mixid_exchange(
             (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"token_response_parse_failed","detail": format!("{}", e)})))
         })?;
 
-    let access_token = token_json["access_token"].as_str().ok_or((
-        StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({"error":"missing_access_token"})),
-    ))?
-    .to_string();
+    let access_token = token_json["access_token"]
+        .as_str()
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error":"missing_access_token"})),
+        ))?
+        .to_string();
     let refresh_token = token_json["refresh_token"].as_str().map(|s| s.to_string());
     let expires_in = token_json["expires_in"].as_i64().unwrap_or(0);
     let expires_at = if expires_in > 0 {
@@ -157,9 +182,17 @@ async fn mixid_exchange(
 
     if !user_resp.status().is_success() {
         let status = user_resp.status();
-        let body_text = user_resp.text().await.unwrap_or_else(|_| "<no body>".to_string());
+        let body_text = user_resp
+            .text()
+            .await
+            .unwrap_or_else(|_| "<no body>".to_string());
         tracing::error!("mixid_exchange: user/me returned {}: {}", status, body_text);
-        return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"user_me_failed","status": status.as_u16(), "body": body_text}))));
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(
+                serde_json::json!({"error":"user_me_failed","status": status.as_u16(), "body": body_text}),
+            ),
+        ));
     }
 
     let mix_user: serde_json::Value = user_resp
@@ -170,11 +203,13 @@ async fn mixid_exchange(
             (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_response_parse_failed","detail": format!("{}", e)})))
         })?;
 
-    let mix_id = mix_user["id"].as_str().ok_or((
-        StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({"error":"missing_mix_user_id"})),
-    ))?
-    .to_string();
+    let mix_id = mix_user["id"]
+        .as_str()
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error":"missing_mix_user_id"})),
+        ))?
+        .to_string();
     let email = mix_user["email"].as_str().map(|s| s.to_string());
 
     // Find or create user
@@ -185,7 +220,10 @@ async fn mixid_exchange(
         .await
         .map_err(|e| {
             tracing::error!("mixid_exchange: db error fetching existing user: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"db_error_fetch_existing"})))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"db_error_fetch_existing"})),
+            )
         })?;
 
     let user = if let Some(u) = existing {
@@ -207,9 +245,12 @@ async fn mixid_exchange(
             .await
             .map_err(|e| {
                 tracing::error!("mixid_exchange: db error fetching user row: {}", e);
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"db_error_fetch_user"})))
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error":"db_error_fetch_user"})),
+                )
             })?
-        } else {
+    } else {
         // Create new user with tokens
         let user_id = Uuid::new_v4();
         let now = chrono::Utc::now();
@@ -252,10 +293,12 @@ async fn mixid_exchange(
             .await
             .map_err(|e| {
                 tracing::error!("mixid_exchange: db error fetching created user: {}", e);
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"db_error_fetch_created_user"})))
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error":"db_error_fetch_created_user"})),
+                )
             })?
-
-        };
+    };
 
     // Create JWT token (include user's token_version)
     let token = create_token(
@@ -266,18 +309,22 @@ async fn mixid_exchange(
     )
     .map_err(|e| {
         tracing::error!("mixid_exchange: token creation failed: {}", e);
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"token_creation_failed"})))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"token_creation_failed"})),
+        )
     })?;
 
     // Create session and return refresh token
     let ip = None::<String>;
     let ua = None::<String>;
-    let refresh = create_session(&pool, user.id, ip, ua)
-        .await
-        .map_err(|e| {
-            tracing::error!("mixid_exchange: create_session failed: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"create_session_failed"})))
-        })?;
+    let refresh = create_session(&pool, user.id, ip, ua).await.map_err(|e| {
+        tracing::error!("mixid_exchange: create_session failed: {}", e);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"create_session_failed"})),
+        )
+    })?;
 
     Ok(Json(AuthResponse {
         token,
