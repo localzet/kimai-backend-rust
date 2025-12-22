@@ -73,15 +73,21 @@ pub struct ExchangeRequest {
 async fn mixid_exchange(
     State((pool, config)): State<(PgPool, Config)>,
     Json(req): Json<ExchangeRequest>,
-) -> Result<Json<AuthResponse>, StatusCode> {
+) -> Result<Json<AuthResponse>, (StatusCode, Json<serde_json::Value>)> {
     // Ensure backend has client credentials
     let client_id = match &config.mix_id_client_id {
         Some(v) if !v.is_empty() => v.clone(),
-        _ => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+        _ => {
+            tracing::error!("mixid_exchange: missing MIX_ID_CLIENT_ID in config");
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"missing_mix_id_client_id"}))));
+        }
     };
     let client_secret = match &config.mix_id_client_secret {
         Some(v) if !v.is_empty() => v.clone(),
-        _ => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+        _ => {
+            tracing::error!("mixid_exchange: missing MIX_ID_CLIENT_SECRET in config");
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"missing_mix_id_client_secret"}))));
+        }
     };
 
     // Exchange code for MIX ID tokens (server-side, using secret)
@@ -105,10 +111,16 @@ async fn mixid_exchange(
         .json(&body)
         .send()
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| {
+            tracing::error!("mixid_exchange: token exchange request failed: {}", e);
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"token_request_failed","detail": format!("{}", e)})))
+        })?;
 
     if !token_resp.status().is_success() {
-        return Err(StatusCode::UNAUTHORIZED);
+        let status = token_resp.status();
+        let body_text = token_resp.text().await.unwrap_or_else(|_| "<no body>".to_string());
+        tracing::error!("mixid_exchange: token endpoint returned {}: {}", status, body_text);
+        return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"token_exchange_failed","status": status.as_u16(), "body": body_text}))));
     }
 
     let token_json: serde_json::Value = token_resp
@@ -134,10 +146,16 @@ async fn mixid_exchange(
         .header("Authorization", format!("Bearer {}", access_token))
         .send()
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| {
+            tracing::error!("mixid_exchange: user/me request failed: {}", e);
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_me_request_failed","detail": format!("{}", e)})))
+        })?;
 
     if !user_resp.status().is_success() {
-        return Err(StatusCode::UNAUTHORIZED);
+        let status = user_resp.status();
+        let body_text = user_resp.text().await.unwrap_or_else(|_| "<no body>".to_string());
+        tracing::error!("mixid_exchange: user/me returned {}: {}", status, body_text);
+        return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"user_me_failed","status": status.as_u16(), "body": body_text}))));
     }
 
     let mix_user: serde_json::Value = user_resp
