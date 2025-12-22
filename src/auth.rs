@@ -71,13 +71,11 @@ pub async fn auth_middleware(State((pool, _redis, _config)): State<(PgPool, Redi
 
     // Validate token_version against DB to allow server-side invalidation
     let user_id = &claims.user_id;
-    let row = sqlx::query_scalar!(
-        "SELECT token_version FROM users WHERE id = $1",
-        user_id
-    )
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let row = sqlx::query_scalar::<_, i32>("SELECT token_version FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let db_token_version = match row {
         Some(v) => v,

@@ -88,7 +88,7 @@ async fn sync_all_users(pool: &PgPool, broadcast_tx: &BroadcastSender) -> anyhow
     Ok(())
 }
 
-async fn sync_user(
+pub(crate) async fn sync_user(
     pool: &PgPool,
     user: &sqlx::postgres::PgRow,
     broadcast_tx: &BroadcastSender,

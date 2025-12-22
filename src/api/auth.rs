@@ -1,7 +1,7 @@
 use axum::{extract::State, http::StatusCode, response::Json, routing::post, Router};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 use axum::http::HeaderMap;
 
@@ -150,17 +150,15 @@ async fn mixid_exchange(
 
     let user = if let Some(u) = existing {
         // Update stored tokens
-        let _ = sqlx::query!(
-            "UPDATE users SET mix_access_token = $1, mix_refresh_token = $2, mix_token_expires_at = $3, mix_token_last_checked_at = $4, updated_at = $5 WHERE id = $6",
-            access_token,
-            refresh_token,
-            expires_at,
-            chrono::Utc::now(),
-            chrono::Utc::now(),
-            u.id
-        )
-        .execute(&pool)
-        .await;
+        let _ = sqlx::query("UPDATE users SET mix_access_token = $1, mix_refresh_token = $2, mix_token_expires_at = $3, mix_token_last_checked_at = $4, updated_at = $5 WHERE id = $6")
+            .bind(access_token)
+            .bind(refresh_token)
+            .bind(expires_at)
+            .bind(chrono::Utc::now())
+            .bind(chrono::Utc::now())
+            .bind(u.id)
+            .execute(&pool)
+            .await;
 
         // Fetch fresh user row
         sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
@@ -198,6 +196,7 @@ async fn mixid_exchange(
         .bind(now)
         .bind(now)
         .execute(&pool)
+        .await
         .ok(); // Don't fail if sync state creation fails
 
         // Fetch created user
@@ -294,15 +293,13 @@ async fn login(
 
     let user = if let Some(u) = existing {
         // Update stored token and last checked
-        let _ = sqlx::query!(
-            "UPDATE users SET mix_access_token = $1, mix_token_last_checked_at = $2, updated_at = $3 WHERE id = $4",
-            req.mix_id_token,
-            chrono::Utc::now(),
-            chrono::Utc::now(),
-            u.id
-        )
-        .execute(&pool)
-        .await;
+        let _ = sqlx::query("UPDATE users SET mix_access_token = $1, mix_token_last_checked_at = $2, updated_at = $3 WHERE id = $4")
+            .bind(req.mix_id_token)
+            .bind(chrono::Utc::now())
+            .bind(chrono::Utc::now())
+            .bind(u.id)
+            .execute(&pool)
+            .await;
 
         sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
             .bind(u.id)
@@ -376,24 +373,31 @@ async fn refresh(
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<AuthResponse>, StatusCode> {
     // Find session by refresh token
-    let session = sqlx::query!(
-        "SELECT id, user_id, expires_at, revoked FROM sessions WHERE refresh_token = $1",
-        req.refresh_token
-    )
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let session_row = sqlx::query("SELECT id, user_id, expires_at, revoked FROM sessions WHERE refresh_token = $1")
+        .bind(&req.refresh_token)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let sess = match session {
-        Some(s) => s,
+    let sess = match session_row {
+        Some(r) => {
+            let id: uuid::Uuid = r.try_get("id").map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let user_id: uuid::Uuid = r.try_get("user_id").map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let expires_at: Option<chrono::DateTime<Utc>> = r.try_get("expires_at").ok();
+            let revoked: Option<bool> = r.try_get("revoked").ok();
+            // pack into a tuple-like struct for reuse below
+            sqlx::types::Json((id, user_id, expires_at, revoked))
+        }
         None => return Err(StatusCode::UNAUTHORIZED),
     };
 
-    if sess.revoked.unwrap_or(false) {
+    // destructure our packed session
+    let (sess_id, sess_user_id, sess_expires_at, sess_revoked) = (sess.0 .0, sess.0 .1, sess.0 .2, sess.0 .3);
+    if sess_revoked.unwrap_or(false) {
         return Err(StatusCode::UNAUTHORIZED);
     }
 
-    if let Some(exp) = sess.expires_at {
+    if let Some(exp) = sess_expires_at {
         if exp < chrono::Utc::now() {
             return Err(StatusCode::UNAUTHORIZED);
         }
@@ -401,7 +405,7 @@ async fn refresh(
 
     // Get user
     let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
-        .bind(sess.user_id)
+        .bind(sess_user_id)
         .fetch_one(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -411,14 +415,12 @@ async fn refresh(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Update session last_used_at
-    let _ = sqlx::query!(
-        "UPDATE sessions SET last_used_at = $1, updated_at = $2 WHERE id = $3",
-        chrono::Utc::now(),
-        chrono::Utc::now(),
-        sess.id
-    )
-    .execute(&pool)
-    .await;
+    let _ = sqlx::query("UPDATE sessions SET last_used_at = $1, updated_at = $2 WHERE id = $3")
+        .bind(chrono::Utc::now())
+        .bind(chrono::Utc::now())
+        .bind(sess_id)
+        .execute(&pool)
+        .await;
 
     Ok(Json(AuthResponse {
         token,

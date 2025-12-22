@@ -13,6 +13,7 @@ use redis::Client as RedisClient;
 use sqlx::PgPool;
 
 pub use websocket::{BroadcastSender, send_timesheet_update};
+pub use websocket::BroadcastMessage;
 
 async fn root() -> Json<serde_json::Value> {
     Json(serde_json::json!({

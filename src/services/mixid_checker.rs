@@ -1,5 +1,5 @@
 use crate::config::Config;
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use chrono::Utc;
 use std::time::Duration;
 use reqwest::StatusCode as ReqStatus;
@@ -33,25 +33,25 @@ async fn run_once(pool: &PgPool, config: &Config, client: &reqwest::Client) -> a
 
     let cutoff = Utc::now() - chrono::Duration::minutes(cutoff_minutes);
 
-    let rows = sqlx::query!(
-        "SELECT id, mix_access_token, mix_refresh_token, mix_token_expires_at FROM users WHERE mix_access_token IS NOT NULL AND (mix_token_last_checked_at IS NULL OR mix_token_last_checked_at < $1)",
-        cutoff
+    let pg_rows = sqlx::query(
+        "SELECT id, mix_access_token, mix_refresh_token, mix_token_expires_at FROM users WHERE mix_access_token IS NOT NULL AND (mix_token_last_checked_at IS NULL OR mix_token_last_checked_at < $1)"
     )
+    .bind(cutoff)
     .fetch_all(pool)
     .await?;
 
-    if rows.is_empty() {
+    if pg_rows.is_empty() {
         info!("mixid_checker: no users to check");
         return Ok(());
     }
 
-    info!("mixid_checker: checking {} users", rows.len());
+    info!("mixid_checker: checking {} users", pg_rows.len());
 
-    for r in rows {
-        let user_id = r.id;
-        let token_opt = r.mix_access_token;
-        let refresh_opt = r.mix_refresh_token;
-        let expires_at_opt = r.mix_token_expires_at;
+    for r in pg_rows {
+        let user_id: uuid::Uuid = r.try_get("id")?;
+        let token_opt: Option<String> = r.try_get("mix_access_token").ok();
+        let refresh_opt: Option<String> = r.try_get("mix_refresh_token").ok();
+        let expires_at_opt: Option<chrono::DateTime<Utc>> = r.try_get("mix_token_expires_at").ok();
         if token_opt.is_none() {
             continue;
         }
@@ -69,14 +69,12 @@ async fn run_once(pool: &PgPool, config: &Config, client: &reqwest::Client) -> a
             Ok(rsp) => {
                 if rsp.status() == ReqStatus::OK {
                     // update last checked
-                    let _ = sqlx::query!(
-                        "UPDATE users SET mix_token_last_checked_at = $1, updated_at = $2 WHERE id = $3",
-                        Utc::now(),
-                        Utc::now(),
-                        user_id
-                    )
-                    .execute(pool)
-                    .await;
+                    let _ = sqlx::query("UPDATE users SET mix_token_last_checked_at = $1, updated_at = $2 WHERE id = $3")
+                        .bind(Utc::now())
+                        .bind(Utc::now())
+                        .bind(user_id)
+                        .execute(pool)
+                        .await;
                 } else if rsp.status() == ReqStatus::UNAUTHORIZED || rsp.status() == ReqStatus::FORBIDDEN {
                     warn!("mixid_checker: token invalid for user {} (status {})", user_id, rsp.status());
                     // Try to refresh using refresh token if available
@@ -94,38 +92,32 @@ async fn run_once(pool: &PgPool, config: &Config, client: &reqwest::Client) -> a
                     }
 
                     // Invalidate stored tokens and increment token_version to force logout
-                    let _ = sqlx::query!(
-                        "UPDATE users SET mix_access_token = NULL, mix_refresh_token = NULL, mix_token_expires_at = NULL, mix_token_last_checked_at = $1, token_version = token_version + 1, updated_at = $2 WHERE id = $3",
-                        Utc::now(),
-                        Utc::now(),
-                        user_id
-                    )
-                    .execute(pool)
-                    .await;
+                    let _ = sqlx::query("UPDATE users SET mix_access_token = NULL, mix_refresh_token = NULL, mix_token_expires_at = NULL, mix_token_last_checked_at = $1, token_version = token_version + 1, updated_at = $2 WHERE id = $3")
+                        .bind(Utc::now())
+                        .bind(Utc::now())
+                        .bind(user_id)
+                        .execute(pool)
+                        .await;
                 } else {
                     // other statuses - update last_checked to avoid retry storm
-                    let _ = sqlx::query!(
-                        "UPDATE users SET mix_token_last_checked_at = $1, updated_at = $2 WHERE id = $3",
-                        Utc::now(),
-                        Utc::now(),
-                        user_id
-                    )
-                    .execute(pool)
-                    .await;
+                    let _ = sqlx::query("UPDATE users SET mix_token_last_checked_at = $1, updated_at = $2 WHERE id = $3")
+                        .bind(Utc::now())
+                        .bind(Utc::now())
+                        .bind(user_id)
+                        .execute(pool)
+                        .await;
                     warn!("mixid_checker: unexpected status {} for user {}", rsp.status(), user_id);
                 }
             }
             Err(e) => {
                 warn!("mixid_checker: request error for user {}: {}", user_id, e);
                 // update last_checked to avoid hammering
-                let _ = sqlx::query!(
-                    "UPDATE users SET mix_token_last_checked_at = $1, updated_at = $2 WHERE id = $3",
-                    Utc::now(),
-                    Utc::now(),
-                    user_id
-                )
-                .execute(pool)
-                .await;
+                let _ = sqlx::query("UPDATE users SET mix_token_last_checked_at = $1, updated_at = $2 WHERE id = $3")
+                    .bind(Utc::now())
+                    .bind(Utc::now())
+                    .bind(user_id)
+                    .execute(pool)
+                    .await;
             }
         }
     }
@@ -171,17 +163,15 @@ async fn try_refresh_token(pool: &PgPool, config: &Config, client: &reqwest::Cli
 
     if let Some(at) = access_token {
         // Update DB
-        let _ = sqlx::query!(
-            "UPDATE users SET mix_access_token = $1, mix_refresh_token = $2, mix_token_expires_at = $3, mix_token_last_checked_at = $4, updated_at = $5 WHERE id = $6",
-            at,
-            new_refresh,
-            expires_at,
-            Utc::now(),
-            Utc::now(),
-            user_id
-        )
-        .execute(pool)
-        .await;
+        let _ = sqlx::query("UPDATE users SET mix_access_token = $1, mix_refresh_token = $2, mix_token_expires_at = $3, mix_token_last_checked_at = $4, updated_at = $5 WHERE id = $6")
+            .bind(at)
+            .bind(new_refresh)
+            .bind(expires_at)
+            .bind(Utc::now())
+            .bind(Utc::now())
+            .bind(user_id)
+            .execute(pool)
+            .await;
 
         return Ok(true);
     }

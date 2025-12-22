@@ -105,19 +105,8 @@ async fn handle_socket(
 
     // Handle incoming messages from client (ping/pong, etc.)
     let mut recv_task = tokio::spawn(async move {
-        while let Some(Ok(msg)) = receiver.next().await {
-            match msg {
-                Message::Close(_) => {
-                    break;
-                }
-                Message::Ping(ping) => {
-                    // Echo pong back
-                    if let Err(_) = sender.send(Message::Pong(ping)).await {
-                        break;
-                    }
-                }
-                _ => {}
-            }
+        while let Some(Ok(_msg)) = receiver.next().await {
+            // Ignore client messages for now (ping/pong handled by runtime)
         }
     });
 
