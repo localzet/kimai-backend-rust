@@ -112,13 +112,17 @@ async fn mixid_exchange(
         body.insert("redirectUri".to_string(), serde_json::Value::String(ru));
     }
 
-    // Build candidate token URLs and try primary first, then an `/api`-prefixed alternative if needed
+    // Normalize base and api root: ensure `api_root` ends with single `/api` segment
     let base = config.mix_id_api_url.trim_end_matches('/');
+    let api_root = if base.ends_with("/api") {
+        base.to_string()
+    } else {
+        format!("{}/api", base)
+    };
+
+    // Build candidate token URLs and try primary (base) first, then api_root
     let primary_token_url = format!("{}/auth/oauth/token", base);
-    let alt_token_url = format!(
-        "{}/auth/oauth/token",
-        format!("{}/api", base).trim_end_matches('/')
-    );
+    let alt_token_url = format!("{}/auth/oauth/token", api_root);
 
     let mut token_resp = client
         .post(&primary_token_url)
@@ -196,9 +200,9 @@ async fn mixid_exchange(
         None
     };
 
-    // Now validate/access user info from MIX ID
+    // Now validate/access user info from MIX ID using `api_root` (ensures correct /api prefix)
     let user_resp = client
-        .get(format!("{}/api/v1/user/me", config.mix_id_api_url))
+        .get(format!("{}/v1/user/me", api_root))
         .header("Authorization", format!("Bearer {}", access_token))
         .send()
         .await

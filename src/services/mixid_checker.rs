@@ -170,11 +170,14 @@ async fn try_refresh_token(
     );
 
     let base = config.mix_id_api_url.trim_end_matches('/');
+    let api_root = if base.ends_with("/api") {
+        base.to_string()
+    } else {
+        format!("{}/api", base)
+    };
+
     let primary = format!("{}/auth/oauth/token", base);
-    let alt = format!(
-        "{}/auth/oauth/token",
-        format!("{}/api", base).trim_end_matches('/')
-    );
+    let alt = format!("{}/auth/oauth/token", api_root);
 
     let mut resp = client
         .post(&primary)
