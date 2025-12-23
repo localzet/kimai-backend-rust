@@ -169,12 +169,32 @@ async fn try_refresh_token(
         serde_json::Value::String(refresh_token.to_string()),
     );
 
-    let resp = client
-        .post(format!("{}/auth/oauth/token", config.mix_id_api_url))
+    let base = config.mix_id_api_url.trim_end_matches('/');
+    let primary = format!("{}/auth/oauth/token", base);
+    let alt = format!(
+        "{}/auth/oauth/token",
+        format!("{}/api", base).trim_end_matches('/')
+    );
+
+    let mut resp = client
+        .post(&primary)
         .json(&body)
         .send()
         .await
-        .map_err(|e| anyhow::anyhow!("refresh request failed: {}", e))?;
+        .map_err(|e| anyhow::anyhow!("refresh request failed: {e}"))?;
+
+    if resp.status().as_u16() == 404 {
+        tracing::warn!(
+            "mixid_checker: primary token endpoint 404, trying alt: {}",
+            alt
+        );
+        resp = client
+            .post(&alt)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| anyhow::anyhow!("refresh request failed: {e}"))?;
+    }
 
     if !resp.status().is_success() {
         return Ok(false);

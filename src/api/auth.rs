@@ -112,8 +112,16 @@ async fn mixid_exchange(
         body.insert("redirectUri".to_string(), serde_json::Value::String(ru));
     }
 
-    let token_resp = client
-        .post(format!("{}/auth/oauth/token", config.mix_id_api_url))
+    // Build candidate token URLs and try primary first, then an `/api`-prefixed alternative if needed
+    let base = config.mix_id_api_url.trim_end_matches('/');
+    let primary_token_url = format!("{}/auth/oauth/token", base);
+    let alt_token_url = format!(
+        "{}/auth/oauth/token",
+        format!("{}/api", base).trim_end_matches('/')
+    );
+
+    let mut token_resp = client
+        .post(&primary_token_url)
         .json(&body)
         .send()
         .await
@@ -126,6 +134,25 @@ async fn mixid_exchange(
                 ),
             )
         })?;
+
+    if token_resp.status().as_u16() == 404 {
+        tracing::warn!(
+            "mixid_exchange: primary token endpoint returned 404, trying alt: {}",
+            alt_token_url
+        );
+        token_resp = client
+            .post(&alt_token_url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| {
+                tracing::error!("mixid_exchange: alt token exchange request failed: {}", e);
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error":"token_request_failed","detail": format!("{}", e)})),
+                )
+            })?;
+    }
 
     if !token_resp.status().is_success() {
         let status = token_resp.status();
