@@ -222,13 +222,35 @@ async fn mixid_exchange(
         ));
     }
 
-    let mix_user: serde_json::Value = user_resp
-        .json()
-        .await
-        .map_err(|e| {
-            tracing::error!("mixid_exchange: failed parsing user/me response: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_response_parse_failed","detail": format!("{}", e)})))
-        })?;
+    // Read response text first to handle empty or non-JSON bodies gracefully
+    let user_text = user_resp.text().await.map_err(|e| {
+        tracing::error!(
+            "mixid_exchange: failed reading user/me response text: {}",
+            e
+        );
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(
+                serde_json::json!({"error":"user_response_read_failed","detail": format!("{}", e)}),
+            ),
+        )
+    })?;
+
+    if user_text.trim().is_empty() {
+        tracing::error!("mixid_exchange: user/me returned empty body");
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"user_response_empty"})),
+        ));
+    }
+
+    let mix_user: serde_json::Value = serde_json::from_str(&user_text).map_err(|e| {
+        tracing::error!("mixid_exchange: failed parsing user/me response: {}", e);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"user_response_parse_failed","detail": format!("{}", e), "body": user_text})),
+        )
+    })?;
 
     let mix_id = mix_user["id"]
         .as_str()
