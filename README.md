@@ -77,7 +77,6 @@ cargo run
 - `ML_SERVICE_URL` - URL ML сервиса
 - `PORT` - Порт сервера (по умолчанию 3000)
 - `MIX_ID_API_URL` - URL MIX ID API
-- `MIX_ID_API_KEY` - API ключ MIX ID
 - `JWT_SECRET` - Секретный ключ для JWT
 - `MINIO_*` - Настройки MinIO (опционально)
 
@@ -97,8 +96,6 @@ docker run -d \
   -e DATABASE_URL=postgresql://user:pass@host:5432/kimai_backend \
   -e REDIS_URL=redis://host:6379 \
   -e JWT_SECRET=your-secret-key \
-  -e MIX_ID_API_URL=https://api.mix.id \
-  -e MIX_ID_API_KEY=your-api-key \
   --name kimai-backend \
   kimai-backend:latest
 ```

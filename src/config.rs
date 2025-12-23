@@ -8,14 +8,9 @@ pub struct Config {
     pub ml_service_url: String,
     pub port: u16,
     pub mix_id_api_url: String,
-    pub mix_id_api_key: String,
     pub mix_id_client_id: Option<String>,
     pub mix_id_client_secret: Option<String>,
     pub jwt_secret: String,
-    pub minio_endpoint: Option<String>,
-    pub minio_access_key: Option<String>,
-    pub minio_secret_key: Option<String>,
-    pub minio_bucket: Option<String>,
 }
 
 impl Config {
@@ -33,16 +28,11 @@ impl Config {
                 .parse()
                 .unwrap_or(3000),
             mix_id_api_url: env::var("MIX_ID_API_URL")
-                .unwrap_or_else(|_| "https://api.mixid.localzet.com".to_string()),
-            mix_id_api_key: env::var("MIX_ID_API_KEY").unwrap_or_else(|_| "".to_string()),
+                .unwrap_or_else(|_| "https://data-center.zorin.cloud".to_string()),
             mix_id_client_id: env::var("MIX_ID_CLIENT_ID").ok(),
             mix_id_client_secret: env::var("MIX_ID_CLIENT_SECRET").ok(),
             jwt_secret: env::var("JWT_SECRET")
                 .unwrap_or_else(|_| "your-secret-key-change-in-production".to_string()),
-            minio_endpoint: env::var("MINIO_ENDPOINT").ok(),
-            minio_access_key: env::var("MINIO_ACCESS_KEY").ok(),
-            minio_secret_key: env::var("MINIO_SECRET_KEY").ok(),
-            minio_bucket: env::var("MINIO_BUCKET").ok(),
         })
     }
 }
