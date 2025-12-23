@@ -248,13 +248,79 @@ async fn mixid_exchange(
         ));
     }
 
-    let mix_user: serde_json::Value = serde_json::from_str(&user_text).map_err(|e| {
-        tracing::error!("mixid_exchange: failed parsing user/me response: {}", e);
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error":"user_response_parse_failed","detail": format!("{}", e), "body": user_text})),
-        )
-    })?;
+    // Try to parse the JSON. If parsing fails (e.g. HTML landing page returned),
+    // attempt the alternate base `/v1/user/me` URL as a fallback and include
+    // both bodies in the error if still failing.
+    let mix_user: serde_json::Value = match serde_json::from_str(&user_text) {
+        Ok(v) => v,
+        Err(parse_err) => {
+            tracing::warn!(
+                "mixid_exchange: user/me parse failed, trying alt user endpoint: {}",
+                parse_err
+            );
+
+            // Try alternate endpoint built from base (no /api)
+            let alt_user_url = format!("{}/v1/user/me", base);
+            let alt_resp = client
+                .get(&alt_user_url)
+                .header("Authorization", format!("Bearer {}", access_token))
+                .send()
+                .await
+                .map_err(|e| {
+                    tracing::error!("mixid_exchange: alt user/me request failed: {}", e);
+                    (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_me_request_failed","detail": format!("{}", e)})))
+                })?;
+
+            if !alt_resp.status().is_success() {
+                let status = alt_resp.status();
+                let alt_body = alt_resp
+                    .text()
+                    .await
+                    .unwrap_or_else(|_| "<no body>".to_string());
+                tracing::error!(
+                    "mixid_exchange: alt user/me returned {}: {}",
+                    status,
+                    alt_body
+                );
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    Json(
+                        serde_json::json!({"error":"user_me_failed","status": status.as_u16(), "body": alt_body}),
+                    ),
+                ));
+            }
+
+            let alt_text = alt_resp.text().await.map_err(|e| {
+                tracing::error!("mixid_exchange: failed reading alt user/me response text: {}", e);
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error":"user_response_read_failed","detail": format!("{}", e)})),
+                )
+            })?;
+
+            // Attempt to parse the alt response. If it fails, return both bodies for debugging.
+            match serde_json::from_str(&alt_text) {
+                Ok(v) => v,
+                Err(alt_parse_err) => {
+                    tracing::error!(
+                        "mixid_exchange: failed parsing both user/me responses: primary_err={} alt_err={}",
+                        parse_err,
+                        alt_parse_err
+                    );
+                    return Err((
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({
+                            "error":"user_response_parse_failed",
+                            "detail_primary": format!("{}", parse_err),
+                            "body_primary": user_text,
+                            "detail_alt": format!("{}", alt_parse_err),
+                            "body_alt": alt_text
+                        })),
+                    ));
+                }
+            }
+        }
+    };
 
     let mix_id = mix_user["id"]
         .as_str()
