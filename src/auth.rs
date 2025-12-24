@@ -68,21 +68,33 @@ pub async fn auth_middleware(
         return Ok(next.run(req).await);
     }
 
-    let auth_header = req
-        .headers()
-        .get("Authorization")
-        .and_then(|h| h.to_str().ok())
-        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let auth_header = match req.headers().get("Authorization").and_then(|h| h.to_str().ok()) {
+        Some(h) => h,
+        None => {
+            tracing::warn!("auth_middleware: missing Authorization header for {}", req.uri().path());
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+    };
 
     if !auth_header.starts_with("Bearer ") {
+        tracing::warn!("auth_middleware: malformed Authorization header: {}", auth_header);
         return Err(StatusCode::UNAUTHORIZED);
     }
 
     let token = &auth_header[7..];
-    let secret = std::env::var("JWT_SECRET")
-        .unwrap_or_else(|_| "your-secret-key-change-in-production".to_string());
+    let secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| {
+        let def = "your-secret-key-change-in-production".to_string();
+        tracing::warn!("JWT_SECRET not set; using default insecure secret");
+        def
+    });
 
-    let claims = verify_token(token, &secret).map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let claims = match verify_token(token, &secret) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!("auth_middleware: token verification failed: {}", e);
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+    };
 
     // Validate token_version against DB to allow server-side invalidation
     let user_id = &claims.user_id;
@@ -94,10 +106,14 @@ pub async fn auth_middleware(
 
     let db_token_version = match row {
         Some(v) => v,
-        None => return Err(StatusCode::UNAUTHORIZED),
+        None => {
+            tracing::warn!("auth_middleware: user id {} not found in DB", &claims.user_id);
+            return Err(StatusCode::UNAUTHORIZED);
+        }
     };
 
     if db_token_version != claims.token_version {
+        tracing::warn!("auth_middleware: token_version mismatch for user {}: jwt={} db={} ", &claims.user_id, claims.token_version, db_token_version);
         return Err(StatusCode::UNAUTHORIZED);
     }
 
