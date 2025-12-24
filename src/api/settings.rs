@@ -83,7 +83,12 @@ async fn update_settings(
             .bind(user_id)
             .fetch_optional(&pool)
             .await
-                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": "db_error" }))))?;
+            .map_err(|_| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "db_error" })),
+                )
+            })?;
 
     let now = chrono::Utc::now();
 
@@ -151,7 +156,12 @@ async fn update_settings(
         .bind(now)
         .fetch_one(&pool)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": "db_error" }))))?;
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "db_error" })),
+            )
+        })?;
 
         existing
     } else {
@@ -195,7 +205,12 @@ async fn update_settings(
         .bind(now)
         .fetch_one(&pool)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": "db_error" }))))?
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "db_error" })),
+            )
+        })?
     };
 
     Ok(Json(settings))
