@@ -1,20 +1,5 @@
 #!/bin/sh
-set -e
-TOPLEVEL=$(git rev-parse --show-toplevel)
-
-echo "[githooks] Running rustfmt..."
-if command -v cargo >/dev/null 2>&1; then
-  cd "$TOPLEVEL/kimai-backend" || exit 0
-  cargo fmt --all
-  git add -A
-fi
-
-echo "[githooks] Running frontend formatters..."
-if command -v npm >/dev/null 2>&1; then
-  cd "$TOPLEVEL/kimai-aggregator" || exit 0
-  npm run format || npx prettier --write "src/**/*.{ts,tsx,css,js,jsx,json,md}"
-  npm run lint -- --fix || true
-  git add -A
-fi
-
+# Deprecated: formatting is now handled by GitHub Actions (/.github/workflows/auto-format.yml)
+#+ This local hook is kept as a no-op to avoid interfering with CI.
+echo "[githooks] Deprecated: use GitHub Actions for auto-formatting."
 exit 0

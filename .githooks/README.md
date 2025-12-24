@@ -1,11 +1,12 @@
-# Git hooks for kimai-backend
+# Git hooks for kimai-backend (deprecated)
 
-These hooks run formatters automatically before a commit and stage any changes.
+Auto-formatting is now performed by GitHub Actions (`.github/workflows/auto-format.yml`).
 
-To enable the hooks in this repository, run from the repository root:
+If you have previously enabled local hooks for this repo, you can remove or ignore the `.githooks` folder.
+
+To disable local hooks for this repository, run from the repository root:
 
 ```
-git config core.hooksPath .githooks
+git config --unset core.hooksPath
 ```
 
-After that, commits will run the hooks defined in this folder. The hook will run `cargo fmt --all` for Rust and will also run frontend formatters in `../kimai-aggregator` if `npm` is available.
