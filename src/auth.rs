@@ -3,7 +3,8 @@ use axum::{
     extract::{Request, State},
     http::StatusCode,
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
+    Json,
 };
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use redis::Client as RedisClient;
@@ -80,7 +81,8 @@ pub async fn auth_middleware(
                 "auth_middleware: missing Authorization header for {}",
                 req.uri().path()
             );
-            return Err(StatusCode::UNAUTHORIZED);
+            let body = serde_json::json!({"error":"missing_authorization_header"});
+            return Ok((StatusCode::UNAUTHORIZED, Json(body)).into_response());
         }
     };
 
@@ -89,7 +91,8 @@ pub async fn auth_middleware(
             "auth_middleware: malformed Authorization header: {}",
             auth_header
         );
-        return Err(StatusCode::UNAUTHORIZED);
+        let body = serde_json::json!({"error":"malformed_authorization_header"});
+        return Ok((StatusCode::UNAUTHORIZED, Json(body)).into_response());
     }
 
     let token = &auth_header[7..];
@@ -103,7 +106,9 @@ pub async fn auth_middleware(
         Ok(c) => c,
         Err(e) => {
             tracing::warn!("auth_middleware: token verification failed: {}", e);
-            return Err(StatusCode::UNAUTHORIZED);
+            let body =
+                serde_json::json!({"error":"token_verification_failed","detail": format!("{}", e)});
+            return Ok((StatusCode::UNAUTHORIZED, Json(body)).into_response());
         }
     };
 
@@ -115,7 +120,8 @@ pub async fn auth_middleware(
                 "auth_middleware: invalid user_id in token: {}",
                 &claims.user_id
             );
-            return Err(StatusCode::UNAUTHORIZED);
+            let body = serde_json::json!({"error":"invalid_user_id_in_token"});
+            return Ok((StatusCode::UNAUTHORIZED, Json(body)).into_response());
         }
     };
 
@@ -135,7 +141,8 @@ pub async fn auth_middleware(
                 "auth_middleware: user id {} not found in DB",
                 &claims.user_id
             );
-            return Err(StatusCode::UNAUTHORIZED);
+            let body = serde_json::json!({"error":"user_not_found"});
+            return Ok((StatusCode::UNAUTHORIZED, Json(body)).into_response());
         }
     };
 
@@ -146,7 +153,8 @@ pub async fn auth_middleware(
             claims.token_version,
             db_token_version
         );
-        return Err(StatusCode::UNAUTHORIZED);
+        let body = serde_json::json!({"error":"token_version_mismatch","detail":{"jwt":claims.token_version,"db":db_token_version}});
+        return Ok((StatusCode::UNAUTHORIZED, Json(body)).into_response());
     }
 
     req.extensions_mut().insert(claims);

@@ -228,7 +228,10 @@ async fn login_local(
     let parsed = PasswordHash::new(&stored).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let argon2 = Argon2::default();
 
-    if argon2.verify_password(req.password.as_bytes(), &parsed).is_err() {
+    if argon2
+        .verify_password(req.password.as_bytes(), &parsed)
+        .is_err()
+    {
         tracing::warn!(
             "login_local: password verification failed for user {}",
             &email
@@ -861,6 +864,73 @@ async fn refresh(
     }))
 }
 
-async fn verify() -> Result<Json<serde_json::Value>, StatusCode> {
-    Ok(Json(serde_json::json!({ "valid": true })))
+async fn verify(
+    State((pool, config)): State<(PgPool, Config)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let auth_header = headers
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"valid": false, "error": "missing_authorization_header"})),
+        ))?;
+
+    if !auth_header.starts_with("Bearer ") {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"valid": false, "error": "malformed_authorization_header"})),
+        ));
+    }
+
+    let token = &auth_header[7..];
+
+    let claims = verify_token(token, &config.jwt_secret).map_err(|e| {
+        tracing::warn!("verify: token verification failed: {}", e);
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"valid": false, "error": "token_verification_failed", "detail": format!("{}", e)})),
+        )
+    })?;
+
+    // validate user exists and token_version matches DB
+    let user_uuid = Uuid::parse_str(&claims.user_id).map_err(|_| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"valid": false, "error": "invalid_user_id_in_token"})),
+        )
+    })?;
+
+    let row = sqlx::query_scalar::<_, i32>("SELECT token_version FROM users WHERE id = $1")
+        .bind(user_uuid)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|e| {
+            tracing::error!("verify: DB error querying token_version: {}", e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"valid": false, "error": "db_error"})),
+            )
+        })?;
+
+    let db_token_version = match row {
+        Some(v) => v,
+        None => {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"valid": false, "error": "user_not_found"})),
+            ));
+        }
+    };
+
+    if db_token_version != claims.token_version {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"valid": false, "error": "token_version_mismatch"})),
+        ));
+    }
+
+    Ok(Json(
+        serde_json::json!({"valid": true, "user_id": claims.user_id, "mix_id": claims.mix_id}),
+    ))
 }
