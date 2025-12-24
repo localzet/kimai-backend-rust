@@ -53,7 +53,7 @@ async fn create_session(
     .bind(chrono::Utc::now())
     .execute(pool)
     .await
-    .map_err(|e| anyhow::anyhow!("DB error: {}", e))?;
+    .map_err(|e| anyhow::anyhow!("DB error: {e}"))?;
 
     Ok(refresh_token)
 }
@@ -224,7 +224,7 @@ async fn login_local(
 
     let parsed = PasswordHash::new(&stored).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let argon2 = Argon2::default();
-    if let Err(_) = argon2.verify_password(req.password.as_bytes(), &parsed) {
+    if argon2.verify_password(req.password.as_bytes(), &parsed).is_err() {
         tracing::warn!("login_local: password verification failed for user {}", &email);
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -304,12 +304,12 @@ async fn mixid_exchange(
     let api_root = if base.ends_with("/api") {
         base.to_string()
     } else {
-        format!("{}/api", base)
+        format!("{base}/api")
     };
 
     // Build candidate token URLs and try primary (base) first, then api_root
-    let primary_token_url = format!("{}/auth/oauth/token", base);
-    let alt_token_url = format!("{}/auth/oauth/token", api_root);
+    let primary_token_url = format!("{base}/auth/oauth/token");
+    let alt_token_url = format!("{api_root}/auth/oauth/token");
 
     let mut token_resp = client
         .post(&primary_token_url)
@@ -317,19 +317,16 @@ async fn mixid_exchange(
         .send()
         .await
         .map_err(|e| {
-            tracing::error!("mixid_exchange: token exchange request failed: {}", e);
+            tracing::error!("mixid_exchange: token exchange request failed: {e}");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(
-                    serde_json::json!({"error":"token_request_failed","detail": format!("{}", e)}),
-                ),
+                Json(serde_json::json!({"error":"token_request_failed","detail": format!("{e}") })),
             )
         })?;
 
     if token_resp.status().as_u16() == 404 {
         tracing::warn!(
-            "mixid_exchange: primary token endpoint returned 404, trying alt: {}",
-            alt_token_url
+            "mixid_exchange: primary token endpoint returned 404, trying alt: {alt_token_url}"
         );
         token_resp = client
             .post(&alt_token_url)
@@ -337,10 +334,10 @@ async fn mixid_exchange(
             .send()
             .await
             .map_err(|e| {
-                tracing::error!("mixid_exchange: alt token exchange request failed: {}", e);
+                tracing::error!("mixid_exchange: alt token exchange request failed: {e}");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({"error":"token_request_failed","detail": format!("{}", e)})),
+                    Json(serde_json::json!({"error":"token_request_failed","detail": format!("{e}") })),
                 )
             })?;
     }
@@ -352,9 +349,7 @@ async fn mixid_exchange(
             .await
             .unwrap_or_else(|_| "<no body>".to_string());
         tracing::error!(
-            "mixid_exchange: token endpoint returned {}: {}",
-            status,
-            body_text
+            "mixid_exchange: token endpoint returned {status}: {body_text}"
         );
         return Err((
             StatusCode::UNAUTHORIZED,
@@ -368,8 +363,8 @@ async fn mixid_exchange(
         .json()
         .await
         .map_err(|e| {
-            tracing::error!("mixid_exchange: failed parsing token response: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"token_response_parse_failed","detail": format!("{}", e)})))
+            tracing::error!("mixid_exchange: failed parsing token response: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"token_response_parse_failed","detail": format!("{e}") })))
         })?;
 
     let access_token = token_json["access_token"]
@@ -389,13 +384,13 @@ async fn mixid_exchange(
 
     // Now validate/access user info from MIX ID using `api_root` (ensures correct /api prefix)
     let user_resp = client
-        .get(format!("{}/v1/user/me", api_root))
-        .header("Authorization", format!("Bearer {}", access_token))
+        .get(format!("{api_root}/v1/user/me"))
+        .header("Authorization", format!("Bearer {access_token}"))
         .send()
         .await
         .map_err(|e| {
-            tracing::error!("mixid_exchange: user/me request failed: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_me_request_failed","detail": format!("{}", e)})))
+            tracing::error!("mixid_exchange: user/me request failed: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_me_request_failed","detail": format!("{e}") })))
         })?;
 
     if !user_resp.status().is_success() {
@@ -415,15 +410,10 @@ async fn mixid_exchange(
 
     // Read response text first to handle empty or non-JSON bodies gracefully
     let user_text = user_resp.text().await.map_err(|e| {
-        tracing::error!(
-            "mixid_exchange: failed reading user/me response text: {}",
-            e
-        );
+        tracing::error!("mixid_exchange: failed reading user/me response text: {e}");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(
-                serde_json::json!({"error":"user_response_read_failed","detail": format!("{}", e)}),
-            ),
+            Json(serde_json::json!({"error":"user_response_read_failed","detail": format!("{e}") })),
         )
     })?;
 
@@ -442,20 +432,19 @@ async fn mixid_exchange(
         Ok(v) => v,
         Err(parse_err) => {
             tracing::warn!(
-                "mixid_exchange: user/me parse failed, trying alt user endpoint: {}",
-                parse_err
+                "mixid_exchange: user/me parse failed, trying alt user endpoint: {parse_err}"
             );
 
             // Try alternate endpoint built from base (no /api)
-            let alt_user_url = format!("{}/v1/user/me", base);
+            let alt_user_url = format!("{base}/v1/user/me");
             let alt_resp = client
                 .get(&alt_user_url)
-                .header("Authorization", format!("Bearer {}", access_token))
+                .header("Authorization", format!("Bearer {access_token}"))
                 .send()
                 .await
                 .map_err(|e| {
-                    tracing::error!("mixid_exchange: alt user/me request failed: {}", e);
-                    (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_me_request_failed","detail": format!("{}", e)})))
+                    tracing::error!("mixid_exchange: alt user/me request failed: {e}");
+                    (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_me_request_failed","detail": format!("{e}") })))
                 })?;
 
             if !alt_resp.status().is_success() {
@@ -478,10 +467,10 @@ async fn mixid_exchange(
             }
 
             let alt_text = alt_resp.text().await.map_err(|e| {
-                tracing::error!("mixid_exchange: failed reading alt user/me response text: {}", e);
+                tracing::error!("mixid_exchange: failed reading alt user/me response text: {e}");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({"error":"user_response_read_failed","detail": format!("{}", e)})),
+                    Json(serde_json::json!({"error":"user_response_read_failed","detail": format!("{e}") })),
                 )
             })?;
 
@@ -489,18 +478,14 @@ async fn mixid_exchange(
             match serde_json::from_str(&alt_text) {
                 Ok(v) => v,
                 Err(alt_parse_err) => {
-                    tracing::error!(
-                        "mixid_exchange: failed parsing both user/me responses: primary_err={} alt_err={}",
-                        parse_err,
-                        alt_parse_err
-                    );
+                    tracing::error!("mixid_exchange: failed parsing both user/me responses: primary_err={parse_err} alt_err={alt_parse_err}");
                     return Err((
                         StatusCode::INTERNAL_SERVER_ERROR,
                         Json(serde_json::json!({
                             "error":"user_response_parse_failed",
-                            "detail_primary": format!("{}", parse_err),
+                            "detail_primary": format!("{parse_err}"),
                             "body_primary": user_text,
-                            "detail_alt": format!("{}", alt_parse_err),
+                            "detail_alt": format!("{alt_parse_err}"),
                             "body_alt": alt_text
                         })),
                     ));
@@ -678,8 +663,8 @@ async fn login(
     // Verify MIX ID token with MIX ID API
     let client = reqwest::Client::new();
     let response = client
-        .get(format!("{}/api/v1/user/me", config.mix_id_api_url))
-        .header("Authorization", format!("Bearer {}", req.mix_id_token))
+        .get(format!("{config.mix_id_api_url}/api/v1/user/me"))
+        .header("Authorization", format!("Bearer {req.mix_id_token}"))
         .send()
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;

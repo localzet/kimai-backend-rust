@@ -19,7 +19,7 @@ impl CalendarService {
         match sync_type {
             "google" => self.sync_google_calendar(config, timesheets).await,
             "notion" => self.sync_notion(config, timesheets).await,
-            _ => Err(anyhow::anyhow!("Unknown calendar sync type: {}", sync_type)),
+            _ => Err(anyhow::anyhow!("Unknown calendar sync type: {sync_type}")),
         }
     }
 
@@ -90,23 +90,20 @@ impl CalendarService {
             };
 
             // Create event title
-            let title = format!("{} - {}", project_name, activity_name);
+            let title = format!("{project_name} - {activity_name}");
             let event_description = if description.is_empty() {
-                format!("Kimai ID: {}", kimai_id)
+                format!("Kimai ID: {kimai_id}")
             } else {
-                format!("{}\nKimai ID: {}", description, kimai_id)
+                format!("{description}\nKimai ID: {kimai_id}")
             };
 
             // Check if event already exists (by searching for Kimai ID in description)
-            let search_url = format!(
-                "https://www.googleapis.com/calendar/v3/calendars/{}/events",
-                calendar_id
-            );
+            let search_url = format!("https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events");
 
             let search_response = client
                 .get(&search_url)
                 .query(&[
-                    ("q", &format!("Kimai ID: {}", kimai_id)),
+                    ("q", &format!("Kimai ID: {kimai_id}")),
                     ("timeMin", &begin.to_rfc3339()),
                     ("timeMax", &end.to_rfc3339()),
                 ])
@@ -120,7 +117,7 @@ impl CalendarService {
                 if let Some(items) = search_data["items"].as_array() {
                     for item in items {
                         if let Some(desc) = item["description"].as_str() {
-                            if desc.contains(&format!("Kimai ID: {}", kimai_id)) {
+                            if desc.contains(&format!("Kimai ID: {kimai_id}")) {
                                 event_id = item["id"].as_str().map(|s| s.to_string());
                                 break;
                             }
@@ -145,10 +142,7 @@ impl CalendarService {
 
             if let Some(existing_id) = event_id {
                 // Update existing event
-                let update_url = format!(
-                    "https://www.googleapis.com/calendar/v3/calendars/{}/events/{}",
-                    calendar_id, existing_id
-                );
+                let update_url = format!("https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events/{existing_id}");
                 let _ = client
                     .put(&update_url)
                     .bearer_auth(&current_token)
@@ -157,10 +151,7 @@ impl CalendarService {
                     .await?;
             } else {
                 // Create new event
-                let create_url = format!(
-                    "https://www.googleapis.com/calendar/v3/calendars/{}/events",
-                    calendar_id
-                );
+                let create_url = format!("https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events");
                 let _ = client
                     .post(&create_url)
                     .bearer_auth(&current_token)
@@ -231,10 +222,10 @@ impl CalendarService {
             let search_url = "https://api.notion.com/v1/search";
             let search_response = client
                 .post(search_url)
-                .header("Authorization", format!("Bearer {}", api_key))
+                .header("Authorization", format!("Bearer {api_key}"))
                 .header("Notion-Version", "2022-06-28")
                 .json(&serde_json::json!({
-                    "query": format!("Kimai ID: {}", kimai_id),
+                    "query": format!("Kimai ID: {kimai_id}"),
                     "filter": {
                         "value": "page",
                         "property": "object"
@@ -266,7 +257,7 @@ impl CalendarService {
                 "Name": {
                     "title": [{
                         "text": {
-                            "content": format!("{} - {}", project_name, activity_name)
+                            "content": format!("{project_name} - {activity_name}")
                         }
                     }]
                 },
@@ -299,10 +290,10 @@ impl CalendarService {
 
             if let Some(existing_id) = page_id {
                 // Update existing page
-                let update_url = format!("https://api.notion.com/v1/pages/{}", existing_id);
+                let update_url = format!("https://api.notion.com/v1/pages/{existing_id}");
                 let _ = client
                     .patch(&update_url)
-                    .header("Authorization", format!("Bearer {}", api_key))
+                    .header("Authorization", format!("Bearer {api_key}"))
                     .header("Notion-Version", "2022-06-28")
                     .json(&serde_json::json!({
                         "properties": page_properties
@@ -342,7 +333,7 @@ impl CalendarService {
 
                 let _ = client
                     .post(create_url)
-                    .header("Authorization", format!("Bearer {}", api_key))
+                    .header("Authorization", format!("Bearer {api_key}"))
                     .header("Notion-Version", "2022-06-28")
                     .json(&create_body)
                     .send()

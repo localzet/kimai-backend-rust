@@ -20,15 +20,12 @@ impl KimaiService {
         start_date: &str,
         end_date: &str,
     ) -> anyhow::Result<Vec<Value>> {
-        let url = format!(
-            "{}/api/timesheets?begin={}&end={}",
-            api_url, start_date, end_date
-        );
+        let url = format!("{api_url}/api/timesheets?begin={start_date}&end={end_date}");
 
         let response = self
             .client
             .get(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
+            .header("Authorization", format!("Bearer {api_key}"))
             .send()
             .await?;
 
@@ -38,12 +35,12 @@ impl KimaiService {
 
     #[allow(dead_code)]
     pub async fn fetch_projects(&self, api_url: &str, api_key: &str) -> anyhow::Result<Vec<Value>> {
-        let url = format!("{}/api/projects", api_url);
+        let url = format!("{api_url}/api/projects");
 
         let response = self
             .client
             .get(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
+            .header("Authorization", format!("Bearer {api_key}"))
             .send()
             .await?;
 

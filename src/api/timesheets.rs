@@ -54,7 +54,7 @@ async fn list_timesheets(
 
     if let Some(end_date) = query.end_date {
         let param_idx = params.len() + 1;
-        sql.push_str(&format!(" AND begin <= ${}", param_idx));
+        sql.push_str(&format!(" AND begin <= ${param_idx}"));
         params.push(end_date.to_rfc3339());
     }
 
