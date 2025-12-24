@@ -66,7 +66,9 @@ async fn update_settings(
 
         if res.status().is_success() {
             Ok(())
-        } else if res.status() == reqwest::StatusCode::UNAUTHORIZED || res.status() == reqwest::StatusCode::FORBIDDEN {
+        } else if res.status() == reqwest::StatusCode::UNAUTHORIZED
+            || res.status() == reqwest::StatusCode::FORBIDDEN
+        {
             Err("invalid_api_key".to_string())
         } else {
             Err(format!("unexpected_status_{}", res.status().as_u16()))
@@ -162,7 +164,9 @@ async fn update_settings(
                 if let Err(err) = validate_kimai_credentials(url, key).await {
                     return Err((
                         StatusCode::BAD_REQUEST,
-                        Json(serde_json::json!({ "error": "kimai_validation_failed", "detail": err })),
+                        Json(
+                            serde_json::json!({ "error": "kimai_validation_failed", "detail": err }),
+                        ),
                     ));
                 }
             }
