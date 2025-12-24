@@ -1,7 +1,7 @@
 mod auth;
+mod debug;
 mod ml;
 mod settings;
-mod debug;
 mod sync;
 mod timesheets;
 mod websocket;
