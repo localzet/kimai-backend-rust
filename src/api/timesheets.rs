@@ -29,10 +29,7 @@ pub struct TimesheetListResponse {
 
 pub fn routes(pool: PgPool) -> Router {
     Router::new()
-        .route(
-            "/timesheets",
-            get(list_timesheets).post(create_timesheet),
-        )
+        .route("/timesheets", get(list_timesheets).post(create_timesheet))
         .route("/timesheets/:id", get(get_timesheet))
         .with_state(pool)
 }
