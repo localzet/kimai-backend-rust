@@ -10,6 +10,7 @@ use redis::Client as RedisClient;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
@@ -107,12 +108,25 @@ pub async fn auth_middleware(
     };
 
     // Validate token_version against DB to allow server-side invalidation
-    let user_id = &claims.user_id;
+    let user_uuid = match Uuid::parse_str(&claims.user_id) {
+        Ok(u) => u,
+        Err(_) => {
+            tracing::warn!(
+                "auth_middleware: invalid user_id in token: {}",
+                &claims.user_id
+            );
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+    };
+
     let row = sqlx::query_scalar::<_, i32>("SELECT token_version FROM users WHERE id = $1")
-        .bind(user_id)
+        .bind(user_uuid)
         .fetch_optional(&pool)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| {
+            tracing::error!("auth_middleware: DB error querying token_version: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
 
     let db_token_version = match row {
         Some(v) => v,
