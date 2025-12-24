@@ -68,16 +68,26 @@ pub async fn auth_middleware(
         return Ok(next.run(req).await);
     }
 
-    let auth_header = match req.headers().get("Authorization").and_then(|h| h.to_str().ok()) {
+    let auth_header = match req
+        .headers()
+        .get("Authorization")
+        .and_then(|h| h.to_str().ok())
+    {
         Some(h) => h,
         None => {
-            tracing::warn!("auth_middleware: missing Authorization header for {}", req.uri().path());
+            tracing::warn!(
+                "auth_middleware: missing Authorization header for {}",
+                req.uri().path()
+            );
             return Err(StatusCode::UNAUTHORIZED);
         }
     };
 
     if !auth_header.starts_with("Bearer ") {
-        tracing::warn!("auth_middleware: malformed Authorization header: {}", auth_header);
+        tracing::warn!(
+            "auth_middleware: malformed Authorization header: {}",
+            auth_header
+        );
         return Err(StatusCode::UNAUTHORIZED);
     }
 
@@ -107,13 +117,21 @@ pub async fn auth_middleware(
     let db_token_version = match row {
         Some(v) => v,
         None => {
-            tracing::warn!("auth_middleware: user id {} not found in DB", &claims.user_id);
+            tracing::warn!(
+                "auth_middleware: user id {} not found in DB",
+                &claims.user_id
+            );
             return Err(StatusCode::UNAUTHORIZED);
         }
     };
 
     if db_token_version != claims.token_version {
-        tracing::warn!("auth_middleware: token_version mismatch for user {}: jwt={} db={} ", &claims.user_id, claims.token_version, db_token_version);
+        tracing::warn!(
+            "auth_middleware: token_version mismatch for user {}: jwt={} db={} ",
+            &claims.user_id,
+            claims.token_version,
+            db_token_version
+        );
         return Err(StatusCode::UNAUTHORIZED);
     }
 
