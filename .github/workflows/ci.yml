@@ -35,9 +35,6 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
-
-      - name: Run format
-        run: cargo fmt
       
       - name: Run tests
         run: cargo test --all-features
