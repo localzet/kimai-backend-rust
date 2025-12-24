@@ -32,8 +32,7 @@ async fn get_settings(
     State(pool): State<PgPool>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<UserSettings>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
     let settings =
         sqlx::query_as::<_, UserSettings>("SELECT * FROM user_settings WHERE user_id = $1")
@@ -51,8 +50,12 @@ async fn update_settings(
     Extension(claims): Extension<Claims>,
     Json(req): Json<UpdateSettingsRequest>,
 ) -> Result<Json<UserSettings>, (StatusCode, Json<serde_json::Value>)> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "invalid_user_id" }))))?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "invalid_user_id" })),
+        )
+    })?;
 
     // Helper to validate Kimai credentials by calling the Kimai API
     async fn validate_kimai_credentials(url: &str, api_key: &str) -> Result<(), String> {
