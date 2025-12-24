@@ -102,7 +102,17 @@ async fn sync_all_users(pool: &PgPool, broadcast_tx: &BroadcastSender) -> anyhow
         let broadcast = broadcast_tx.clone();
 
         let handle = tokio::spawn(async move {
-            if let Err(e) = sync_user_owned(&pool, user_id, api_url, api_key, calendar_sync, &broadcast, false).await {
+            if let Err(e) = sync_user_owned(
+                &pool,
+                user_id,
+                api_url,
+                api_key,
+                calendar_sync,
+                &broadcast,
+                false,
+            )
+            .await
+            {
                 tracing::error!("Error syncing user {}: {}", user_id, e);
             }
         });
@@ -152,7 +162,12 @@ async fn sync_user_owned(
 
     let kimai_service = KimaiService::new();
     let timesheets = kimai_service
-        .fetch_timesheets(&api_url, &api_key, &start_date.to_rfc3339(), &fetch_end_date.to_rfc3339())
+        .fetch_timesheets(
+            &api_url,
+            &api_key,
+            &start_date.to_rfc3339(),
+            &fetch_end_date.to_rfc3339(),
+        )
         .await?;
 
     let mut updated_count = 0;
@@ -190,7 +205,11 @@ async fn sync_user_owned(
         let description = ts["description"].as_str().map(|s| s.to_string());
         let tags: Vec<String> = ts["tags"]
             .as_array()
-            .map(|tags| tags.iter().filter_map(|t| t.as_str().map(|s| s.to_string())).collect())
+            .map(|tags| {
+                tags.iter()
+                    .filter_map(|t| t.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
             .unwrap_or_default();
         let duration = ts["duration"].as_i64().unwrap_or(0) as i32;
 
@@ -255,7 +274,12 @@ async fn sync_user_owned(
         }
     }
 
-    tracing::info!("Sync completed for user {}: {} inserted, {} updated", user_id, inserted_count, updated_count);
+    tracing::info!(
+        "Sync completed for user {}: {} inserted, {} updated",
+        user_id,
+        inserted_count,
+        updated_count
+    );
 
     // Calendar sync
     if let Some(cal_sync) = calendar_sync {
@@ -292,7 +316,10 @@ async fn sync_user_owned(
                     }).collect();
 
                     let calendar_service = CalendarService::new();
-                    if let Err(e) = calendar_service.sync_calendar(sync_type, &cal_sync, &timesheets_json).await {
+                    if let Err(e) = calendar_service
+                        .sync_calendar(sync_type, &cal_sync, &timesheets_json)
+                        .await
+                    {
                         tracing::warn!("Calendar sync error for user {}: {}", user_id, e);
                     } else {
                         tracing::info!("Calendar sync completed for user {}", user_id);
