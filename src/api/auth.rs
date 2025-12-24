@@ -208,19 +208,26 @@ async fn login_local(
 
     let user = match user {
         Some(u) => u,
-        None => return Err(StatusCode::UNAUTHORIZED),
+        None => {
+            tracing::warn!("login_local: user not found for email {}", &email);
+            return Err(StatusCode::UNAUTHORIZED);
+        }
     };
 
     let stored = match user.password_hash.clone() {
         Some(s) => s,
-        None => return Err(StatusCode::UNAUTHORIZED),
+        None => {
+            tracing::warn!("login_local: user {} has no password_hash (maybe created via MIX ID)", &email);
+            return Err(StatusCode::UNAUTHORIZED);
+        }
     };
 
     let parsed = PasswordHash::new(&stored).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let argon2 = Argon2::default();
-    argon2
-        .verify_password(req.password.as_bytes(), &parsed)
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    if let Err(_) = argon2.verify_password(req.password.as_bytes(), &parsed) {
+        tracing::warn!("login_local: password verification failed for user {}", &email);
+        return Err(StatusCode::UNAUTHORIZED);
+    }
 
     // Create token
     let token = create_token(
