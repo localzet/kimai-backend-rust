@@ -675,8 +675,8 @@ async fn login(
     // Verify MIX ID token with MIX ID API
     let client = reqwest::Client::new();
     let response = client
-        .get(format!("{config.mix_id_api_url}/api/v1/user/me"))
-        .header("Authorization", format!("Bearer {req.mix_id_token}"))
+        .get(format!("{}/api/v1/user/me", config.mix_id_api_url))
+        .header("Authorization", format!("Bearer {}", req.mix_id_token))
         .send()
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;

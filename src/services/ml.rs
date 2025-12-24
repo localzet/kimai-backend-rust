@@ -36,7 +36,7 @@ impl MLService {
 
         let response = self
             .client
-            .post(format!("{self.base_url}{endpoint}"))
+            .post(format!("{}{}", self.base_url, endpoint))
             .json(&input_data)
             .send()
             .await?;
