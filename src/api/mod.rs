@@ -1,6 +1,7 @@
 mod auth;
 mod ml;
 mod settings;
+mod debug;
 mod sync;
 mod timesheets;
 mod websocket;
@@ -39,6 +40,7 @@ pub fn routes(
             "/api",
             Router::new()
                 .merge(timesheets::routes(pool.clone()))
+                .merge(debug::routes())
                 .merge(settings::routes(pool.clone()))
                 .merge(sync::routes(pool.clone(), broadcast_tx.clone()))
                 .merge(ml::routes(pool.clone(), redis.clone(), ml_service))
