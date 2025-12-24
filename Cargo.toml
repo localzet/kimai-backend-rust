@@ -59,6 +59,12 @@ jsonwebtoken = "9.2"
 # Password hashing
 argon2 = "0.5"
 
+# RNG for password salt generation
+rand = "0.8"
+
+# Rand core for OsRng required by password salt generation
+rand_core = "0.6"
+
 # ML module - accessed via HTTP API, not as a direct dependency
 # kimai-ml = { path = "../kimai-ml-rust" }  # Only needed for local development with direct integration
 

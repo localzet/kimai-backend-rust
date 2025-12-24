@@ -1152,6 +1152,8 @@ dependencies = [
  "dotenv",
  "futures-util",
  "jsonwebtoken",
+ "rand",
+ "rand_core",
  "redis",
  "reqwest",
  "serde",

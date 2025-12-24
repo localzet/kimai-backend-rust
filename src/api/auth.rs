@@ -8,6 +8,11 @@ use uuid::Uuid;
 use crate::auth::{create_token, verify_token};
 use crate::config::Config;
 use crate::models::User;
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Argon2,
+};
+use rand_core::OsRng;
 
 #[derive(Debug, Deserialize)]
 pub struct AuthRequest {
@@ -55,13 +60,185 @@ async fn create_session(
 
 pub fn routes(pool: PgPool, config: Config) -> Router {
     Router::new()
-        .route("/api/auth/login", post(login))
-        .route("/api/auth/mixid/exchange", post(mixid_exchange))
+        // Local auth: email/password
+        .route("/api/auth/login", post(login_local))
+        //.route("/api/auth/mixid/exchange", post(mixid_exchange))
         .route("/api/auth/logout", post(logout))
-        .route("/api/auth/register", post(register))
+        .route("/api/auth/register", post(register_local))
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/verify", post(verify))
         .with_state((pool, config))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LocalRegisterRequest {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LocalLoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+async fn register_local(
+    State((pool, config)): State<(PgPool, Config)>,
+    Json(req): Json<LocalRegisterRequest>,
+) -> Result<Json<AuthResponse>, (StatusCode, Json<serde_json::Value>)> {
+    let email = req.email.trim().to_lowercase();
+    if email.is_empty() || req.password.len() < 6 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error":"invalid_email_or_password"})),
+        ));
+    }
+
+    // Check existing by email
+    let existing = sqlx::query_as::<_, User>("SELECT * FROM users WHERE LOWER(email) = LOWER($1)")
+        .bind(&email)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|e| {
+            tracing::error!("register_local: db error: {}", e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"db_error"})),
+            )
+        })?;
+
+    if existing.is_some() {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"error":"user_exists"})),
+        ));
+    }
+
+    // Hash password
+    let salt = SaltString::generate(&mut OsRng);
+    let argon2 = Argon2::default();
+    let password_hash = argon2
+        .hash_password(req.password.as_bytes(), &salt)
+        .map_err(|e| {
+            tracing::error!("register_local: hash error: {}", e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"hash_failed"})),
+            )
+        })?
+        .to_string();
+
+    // Create user
+    let user_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+    // Keep mix_id non-empty (legacy) by generating local-prefixed id
+    let mix_id = format!("local-{}", Uuid::new_v4());
+
+    sqlx::query("INSERT INTO users (id, mix_id, email, password_hash, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)")
+        .bind(user_id)
+        .bind(&mix_id)
+        .bind(&email)
+        .bind(&password_hash)
+        .bind(now)
+        .bind(now)
+        .execute(&pool)
+        .await
+        .map_err(|e| {
+            tracing::error!("register_local: insert failed: {}", e);
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"db_insert_failed"})))
+        })?;
+
+    // Create initial sync state
+    let sync_state_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO sync_states (id, user_id, sync_status, created_at, updated_at) VALUES ($1, $2, 'idle', $3, $4)",
+    )
+    .bind(sync_state_id)
+    .bind(user_id)
+    .bind(now)
+    .bind(now)
+    .execute(&pool)
+    .await
+    .ok();
+
+    // Create token
+    let token =
+        create_token(&user_id.to_string(), &mix_id, 0, &config.jwt_secret).map_err(|e| {
+            tracing::error!("register_local: token create failed: {}", e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":"token_failed"})),
+            )
+        })?;
+
+    let ip = None::<String>;
+    let ua = None::<String>;
+    let refresh = create_session(&pool, user_id, ip, ua).await.map_err(|e| {
+        tracing::error!("register_local: create_session failed: {}", e);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"create_session_failed"})),
+        )
+    })?;
+
+    Ok(Json(AuthResponse {
+        token,
+        user_id: user_id.to_string(),
+        refresh_token: Some(refresh),
+    }))
+}
+
+async fn login_local(
+    State((pool, config)): State<(PgPool, Config)>,
+    Json(req): Json<LocalLoginRequest>,
+) -> Result<Json<AuthResponse>, StatusCode> {
+    let email = req.email.trim().to_lowercase();
+
+    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE LOWER(email) = LOWER($1)")
+        .bind(&email)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|e| {
+            tracing::error!("login_local: db error: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    let user = match user {
+        Some(u) => u,
+        None => return Err(StatusCode::UNAUTHORIZED),
+    };
+
+    let stored = match user.password_hash.clone() {
+        Some(s) => s,
+        None => return Err(StatusCode::UNAUTHORIZED),
+    };
+
+    let parsed = PasswordHash::new(&stored).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let argon2 = Argon2::default();
+    argon2
+        .verify_password(req.password.as_bytes(), &parsed)
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    // Create token
+    let token = create_token(
+        &user.id.to_string(),
+        &user.mix_id,
+        user.token_version,
+        &config.jwt_secret,
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let ip = None::<String>;
+    let ua = None::<String>;
+    let refresh = create_session(&pool, user.id, ip, ua)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(AuthResponse {
+        token,
+        user_id: user.id.to_string(),
+        refresh_token: Some(refresh),
+    }))
 }
 
 #[derive(Debug, Deserialize)]
