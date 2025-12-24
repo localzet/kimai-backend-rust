@@ -355,9 +355,7 @@ async fn mixid_exchange(
             .text()
             .await
             .unwrap_or_else(|_| "<no body>".to_string());
-        tracing::error!(
-            "mixid_exchange: token endpoint returned {status}: {body_text}"
-        );
+        tracing::error!("mixid_exchange: token endpoint returned {status}: {body_text}");
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(
@@ -397,7 +395,12 @@ async fn mixid_exchange(
         .await
         .map_err(|e| {
             tracing::error!("mixid_exchange: user/me request failed: {e}");
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"user_me_request_failed","detail": format!("{e}") })))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(
+                    serde_json::json!({"error":"user_me_request_failed","detail": format!("{e}") }),
+                ),
+            )
         })?;
 
     if !user_resp.status().is_success() {
@@ -420,7 +423,9 @@ async fn mixid_exchange(
         tracing::error!("mixid_exchange: failed reading user/me response text: {e}");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error":"user_response_read_failed","detail": format!("{e}") })),
+            Json(
+                serde_json::json!({"error":"user_response_read_failed","detail": format!("{e}") }),
+            ),
         )
     })?;
 

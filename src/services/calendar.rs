@@ -98,7 +98,8 @@ impl CalendarService {
             };
 
             // Check if event already exists (by searching for Kimai ID in description)
-            let search_url = format!("https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events");
+            let search_url =
+                format!("https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events");
 
             let search_response = client
                 .get(&search_url)
@@ -151,7 +152,9 @@ impl CalendarService {
                     .await?;
             } else {
                 // Create new event
-                let create_url = format!("https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events");
+                let create_url = format!(
+                    "https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events"
+                );
                 let _ = client
                     .post(&create_url)
                     .bearer_auth(&current_token)
