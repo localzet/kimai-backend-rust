@@ -49,8 +49,29 @@ async fn update_settings(
     State(pool): State<PgPool>,
     Extension(claims): Extension<Claims>,
     Json(req): Json<UpdateSettingsRequest>,
-) -> Result<Json<UserSettings>, StatusCode> {
+) -> Result<Json<UserSettings>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    // Helper to validate Kimai credentials by calling the Kimai API
+    async fn validate_kimai_credentials(url: &str, api_key: &str) -> Result<(), String> {
+        let url = url.trim_end_matches('/');
+        let endpoint = format!("{}/api/users/current", url);
+        let client = reqwest::Client::new();
+        let res = client
+            .get(&endpoint)
+            .header("X-AUTH-API-TOKEN", api_key)
+            .send()
+            .await
+            .map_err(|e| format!("network_error: {}", e))?;
+
+        if res.status().is_success() {
+            Ok(())
+        } else if res.status() == reqwest::StatusCode::UNAUTHORIZED || res.status() == reqwest::StatusCode::FORBIDDEN {
+            Err("invalid_api_key".to_string())
+        } else {
+            Err(format!("unexpected_status_{}", res.status().as_u16()))
+        }
+    }
 
     // Get existing settings or create new
     let existing =
@@ -64,10 +85,10 @@ async fn update_settings(
 
     let settings = if let Some(mut existing) = existing {
         // Update existing
-        if let Some(url) = req.kimai_api_url {
+        if let Some(url) = req.kimai_api_url.clone() {
             existing.kimai_api_url = url;
         }
-        if let Some(key) = req.kimai_api_key {
+        if let Some(key) = req.kimai_api_key.clone() {
             existing.kimai_api_key = key;
         }
         if let Some(rate) = req.rate_per_minute {
@@ -85,6 +106,19 @@ async fn update_settings(
         if let Some(prefs) = req.user_preferences {
             existing.user_preferences = Some(serde_json::to_value(prefs).unwrap());
         }
+
+        // If kimai url/key were provided (or already exist), validate them before saving
+        let candidate_url = existing.kimai_api_url.clone();
+        let candidate_key = existing.kimai_api_key.clone();
+        if !candidate_url.is_empty() && !candidate_key.is_empty() {
+            if let Err(err) = validate_kimai_credentials(&candidate_url, &candidate_key).await {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "kimai_validation_failed", "detail": err })),
+                ));
+            }
+        }
+
         existing.updated_at = now;
 
         sqlx::query_as::<_, UserSettings>(
@@ -121,6 +155,18 @@ async fn update_settings(
         let id = Uuid::new_v4();
         let default_project_settings = serde_json::json!({});
         let default_prefs = UserPreferences::default();
+
+        // If the request provided kimai credentials, validate them before creating
+        if let (Some(url), Some(key)) = (req.kimai_api_url.as_ref(), req.kimai_api_key.as_ref()) {
+            if !url.is_empty() && !key.is_empty() {
+                if let Err(err) = validate_kimai_credentials(url, key).await {
+                    return Err((
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({ "error": "kimai_validation_failed", "detail": err })),
+                    ));
+                }
+            }
+        }
 
         sqlx::query_as::<_, UserSettings>(
             r#"
