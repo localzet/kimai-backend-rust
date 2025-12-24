@@ -217,15 +217,22 @@ async fn login_local(
     let stored = match user.password_hash.clone() {
         Some(s) => s,
         None => {
-            tracing::warn!("login_local: user {} has no password_hash (maybe created via MIX ID)", &email);
+            tracing::warn!(
+                "login_local: user {} has no password_hash (maybe created via MIX ID)",
+                &email
+            );
             return Err(StatusCode::UNAUTHORIZED);
         }
     };
 
     let parsed = PasswordHash::new(&stored).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let argon2 = Argon2::default();
-    if argon2.verify_password(req.password.as_bytes(), &parsed).is_err() {
-        tracing::warn!("login_local: password verification failed for user {}", &email);
+
+    if let Err(_) = argon2.verify_password(req.password.as_bytes(), &parsed) {
+        tracing::warn!(
+            "login_local: password verification failed for user {}",
+            &email
+        );
         return Err(StatusCode::UNAUTHORIZED);
     }
 
