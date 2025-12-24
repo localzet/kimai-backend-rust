@@ -32,8 +32,12 @@ async fn get_settings(
     State(pool): State<PgPool>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<UserSettings>, StatusCode> {
-    let user_id = Uuid::parse_str(&claims.user_id)
-        .map_err(|_| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "invalid_user_id" }))))?;
+    let user_id = Uuid::parse_str(&claims.user_id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "invalid_user_id" })),
+        )
+    })?;
 
     let settings =
         sqlx::query_as::<_, UserSettings>("SELECT * FROM user_settings WHERE user_id = $1")
@@ -82,7 +86,12 @@ async fn update_settings(
             .bind(user_id)
             .fetch_optional(&pool)
             .await
-                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": "db_error" }))))?;
+            .map_err(|_| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "db_error" })),
+                )
+            })?;
 
     let now = chrono::Utc::now();
 
@@ -150,7 +159,12 @@ async fn update_settings(
         .bind(now)
         .fetch_one(&pool)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": "db_error" }))))?;
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "db_error" })),
+            )
+        })?;
 
         existing
     } else {
@@ -194,7 +208,12 @@ async fn update_settings(
         .bind(now)
         .fetch_one(&pool)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": "db_error" }))))?
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "db_error" })),
+            )
+        })?
     };
 
     Ok(Json(settings))
