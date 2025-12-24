@@ -21,7 +21,7 @@ pub struct MLResponse {
 
 pub fn routes(pool: PgPool, redis: RedisClient, ml_service: MLService) -> Router {
     Router::new()
-        .route("/api/ml/predict", post(predict))
+        .route("/ml/predict", post(predict))
         .with_state((pool, redis, ml_service))
 }
 

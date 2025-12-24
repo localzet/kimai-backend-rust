@@ -61,15 +61,15 @@ async fn create_session(
 pub fn routes(pool: PgPool, config: Config) -> Router {
     Router::new()
         // MIX ID endpoints (legacy) remain available
-        .route("/api/auth/login", post(login))
-        .route("/api/auth/register", post(register))
-        .route("/api/auth/mixid/exchange", post(mixid_exchange))
+        .route("/auth/login", post(login))
+        .route("/auth/register", post(register))
+        .route("/auth/mixid/exchange", post(mixid_exchange))
         // Local auth: email/password (separate paths)
-        .route("/api/auth/login/local", post(login_local))
-        .route("/api/auth/register/local", post(register_local))
-        .route("/api/auth/logout", post(logout))
-        .route("/api/auth/refresh", post(refresh))
-        .route("/api/auth/verify", post(verify))
+        .route("/auth/login/local", post(login_local))
+        .route("/auth/register/local", post(register_local))
+        .route("/auth/logout", post(logout))
+        .route("/auth/refresh", post(refresh))
+        .route("/auth/verify", post(verify))
         .with_state((pool, config))
 }
 

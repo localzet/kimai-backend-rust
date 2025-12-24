@@ -15,8 +15,8 @@ pub struct SyncResponse {
 
 pub fn routes(pool: PgPool, broadcast_tx: BroadcastSender) -> Router {
     Router::new()
-        .route("/api/sync/trigger", post(trigger_sync))
-        .route("/api/sync/status", post(get_sync_status))
+        .route("/sync/trigger", post(trigger_sync))
+        .route("/sync/status", post(get_sync_status))
         .with_state((pool, broadcast_tx))
 }
 

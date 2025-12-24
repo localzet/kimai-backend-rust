@@ -27,7 +27,7 @@ pub struct BroadcastMessage {
 
 pub fn routes(pool: PgPool, broadcast_tx: BroadcastSender) -> Router {
     Router::new()
-        .route("/api/ws", get(websocket_handler))
+        .route("/ws", get(websocket_handler))
         .with_state((pool, broadcast_tx))
 }
 

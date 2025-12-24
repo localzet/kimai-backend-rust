@@ -24,7 +24,7 @@ pub struct UpdateSettingsRequest {
 
 pub fn routes(pool: PgPool) -> Router {
     Router::new()
-        .route("/api/settings", get(get_settings).put(update_settings))
+        .route("/settings", get(get_settings).put(update_settings))
         .with_state(pool)
 }
 
