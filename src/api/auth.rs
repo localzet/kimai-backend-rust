@@ -228,7 +228,10 @@ async fn login_local(
     let parsed = PasswordHash::new(&stored).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let argon2 = Argon2::default();
 
-    if argon2.verify_password(req.password.as_bytes(), &parsed).is_err() {
+    if argon2
+        .verify_password(req.password.as_bytes(), &parsed)
+        .is_err()
+    {
         tracing::warn!(
             "login_local: password verification failed for user {}",
             &email
