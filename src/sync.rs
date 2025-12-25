@@ -137,8 +137,7 @@ async fn sync_user_owned(
     broadcast_tx: &BroadcastSender,
     _is_manual: bool,
 ) -> anyhow::Result<()> {
-    use sqlx::Row;
-
+    
     // Check if this is the first sync (no timesheets in DB)
     let has_existing_data = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM timesheets WHERE user_id = $1 LIMIT 1)",

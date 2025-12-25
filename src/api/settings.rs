@@ -60,14 +60,14 @@ async fn update_settings(
     // Helper to validate Kimai credentials by calling the Kimai API
     async fn validate_kimai_credentials(url: &str, api_key: &str) -> Result<(), String> {
         let url = url.trim_end_matches('/');
-        let endpoint = format!("{}/api/users/current", url);
+        let endpoint = format!("{url}/api/users/current");
         let client = reqwest::Client::new();
         let res = client
             .get(&endpoint)
             .header("X-AUTH-API-TOKEN", api_key)
             .send()
             .await
-            .map_err(|e| format!("network_error: {}", e))?;
+            .map_err(|e| format!("network_error: {e}"))?;
 
         if res.status().is_success() {
             Ok(())
