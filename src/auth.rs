@@ -60,10 +60,12 @@ pub async fn auth_middleware(
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    // Skip auth for public routes
+    // Skip auth for public routes. WebSocket upgrade requests may arrive
+    // with the nested router path ("/ws") or the full path ("/api/ws").
     let path = req.uri().path();
     if path.starts_with("/api/auth/")
-        || path.starts_with("/api/ws")
+        || path == "/api/ws"
+        || path == "/ws"
         || path == "/health"
         || path == "/"
     {
