@@ -60,13 +60,13 @@ async fn create_session(
 
 pub fn routes(pool: PgPool, config: Config) -> Router {
     Router::new()
-        // MIX ID endpoints (legacy) remain available
-        .route("/api/auth/login", post(login))
-        .route("/api/auth/register", post(register))
+        // MIX ID endpoints (legacy) moved under /mixid/* to avoid colliding with local auth
+        .route("/api/auth/mixid/login", post(login))
+        .route("/api/auth/mixid/register", post(register))
         .route("/api/auth/mixid/exchange", post(mixid_exchange))
-        // Local auth: email/password (separate paths)
-        .route("/api/auth/login/local", post(login_local))
-        .route("/api/auth/register/local", post(register_local))
+        // Local auth: email/password (standard paths)
+        .route("/api/auth/login", post(login_local))
+        .route("/api/auth/register", post(register_local))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/verify", post(verify))
@@ -134,8 +134,8 @@ async fn register_local(
     // Create user
     let user_id = Uuid::new_v4();
     let now = chrono::Utc::now();
-    // Keep mix_id non-empty (legacy) by generating local-prefixed id
-    let mix_id = format!("local-{}", Uuid::new_v4());
+    // Keep mix_id non-empty (legacy) by generating a UUID (no 'local' prefix)
+    let mix_id = Uuid::new_v4().to_string();
 
     sqlx::query("INSERT INTO users (id, mix_id, email, password_hash, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(user_id)
