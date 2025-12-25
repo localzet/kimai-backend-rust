@@ -46,20 +46,26 @@ async fn websocket_handler(
 
     let claims = match verify_token(&query.token, &secret) {
         Ok(c) => c,
-        Err(_) => {
+        Err(e) => {
+            tracing::warn!("websocket_handler: token verification failed: {}", e);
+            let body = json!({"error": "token_verification_failed", "detail": format!("{}", e)});
             return Response::builder()
                 .status(401)
-                .body("Invalid token".into())
+                .header("content-type", "application/json")
+                .body(body.to_string().into())
                 .unwrap();
         }
     };
 
     let user_id = match Uuid::parse_str(&claims.user_id) {
         Ok(id) => id,
-        Err(_) => {
+        Err(e) => {
+            tracing::warn!("websocket_handler: invalid user id in token: {}: {}", &claims.user_id, e);
+            let body = json!({"error": "invalid_user_id", "detail": format!("{}", e)});
             return Response::builder()
                 .status(400)
-                .body("Invalid user ID".into())
+                .header("content-type", "application/json")
+                .body(body.to_string().into())
                 .unwrap();
         }
     };
