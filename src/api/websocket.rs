@@ -60,7 +60,11 @@ async fn websocket_handler(
     let user_id = match Uuid::parse_str(&claims.user_id) {
         Ok(id) => id,
         Err(e) => {
-            tracing::warn!("websocket_handler: invalid user id in token: {}: {}", &claims.user_id, e);
+            tracing::warn!(
+                "websocket_handler: invalid user id in token: {}: {}",
+                &claims.user_id,
+                e
+            );
             let body = json!({"error": "invalid_user_id", "detail": format!("{}", e)});
             return Response::builder()
                 .status(400)
